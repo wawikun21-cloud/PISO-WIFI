@@ -1,0 +1,8 @@
+﻿{
+  "$schema": "https://app.kilo.ai/config.json",
+  "instructions": [
+    "./PROJECT_GOVERNANCE.md",
+    "../../rules/universal/**/*.md",
+    "../../rules/technology/**/*.md"
+  ]
+}

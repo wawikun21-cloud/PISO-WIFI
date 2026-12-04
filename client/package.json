@@ -5,10 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "vite build",
     "lint": "eslint .",
-    "format": "prettier --write \"**/*.{ts,tsx}\"",
-    "typecheck": "tsc --noEmit",
+    "format": "prettier --write \"**/*.{js,jsx}\"",
+    "format:check": "npx prettier --check \"src/**/*.{js,jsx}\" \"src/index.css\" index.html README.md package.json package-lock.json vite.config.js components.json eslint.config.js --ignore .kilo --ignore '**/tsconfig*' --ignore node_modules --ignore .git",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -26,9 +26,6 @@
   },
   "devDependencies": {
     "@eslint/js": "^10",
-    "@types/node": "^24",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
     "@vitejs/plugin-react": "^6",
     "eslint": "^10",
     "eslint-plugin-react-hooks": "^7.1.1",
@@ -36,8 +33,6 @@
     "globals": "^17",
     "prettier": "^3.10.1",
     "prettier-plugin-tailwindcss": "^0.8.1",
-    "typescript": "~6.0.2",
-    "typescript-eslint": "^8",
     "vite": "^8"
   }
 }
