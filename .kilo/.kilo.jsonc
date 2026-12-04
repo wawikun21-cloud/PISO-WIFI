@@ -1,0 +1,17 @@
+{
+  "$schema": "https://app.kilo.ai/config.json",
+  "model": "code",
+  "default_agent": "code",
+  "instructions": [
+    ".kilo/rules/universal/**/*.md",
+    ".kilo/rules/technology/**/*.md"
+  ],
+  "snapshot": false,
+  "share": "manual",
+  "autoupdate": true,
+  "username": "",
+  "compaction": {
+    "auto": true,
+    "prune": true
+  }
+}
