@@ -1,32 +1,30 @@
-import { Button } from "@/components/ui/button"
-import { StatusPanel } from "@/components/StatusPanel.jsx"
-import { SearchBar } from "@/components/SearchBar.jsx"
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom"
+import { CustomerPortalPage } from "@/components/features/customer/CustomerPortalPage.jsx"
+import { AdminDashboardPage } from "@/components/features/admin/AdminDashboardPage.jsx"
+import { LoginPage } from "@/components/features/auth/LoginPage.jsx"
+import { LogoutPage } from "@/components/features/auth/LogoutPage.jsx"
+import { NotFoundPage } from "@/components/features/shared/NotFoundPage.jsx"
+import { ProtectedRoute } from "@/components/features/auth/ProtectedRoute.jsx"
 
 export default function App() {
   return (
-    <div className="flex min-h-svh space-y-4 p-6">
-      <h1 className="font-medium">Project ready!</h1>
-      <p>You may now add components and start building.</p>
-      <p>We&apos;ve already added the button component for you.</p>
-
-      <SearchBar />
-      <StatusPanel />
-      <Button
-        variant="ghost"
-        size="sm"
-        aria-label="Search"
-        onClick={() => null}
-      >
-        Search
-      </Button>
-      <Button
-        variant="default"
-        size="default"
-        aria-label="Toggle dark mode"
-        onClick={() => null}
-      >
-        Toggle Dark Mode
-      </Button>
-    </div>
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<CustomerPortalPage />} />
+        <Route path="/customer" element={<CustomerPortalPage />} />
+        <Route
+          path="/admin"
+          element={
+            <ProtectedRoute admin>
+              <AdminDashboardPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/logout" element={<LogoutPage />} />
+        <Route path="/home" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Routes>
+    </BrowserRouter>
   )
 }

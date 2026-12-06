@@ -1,0 +1,22 @@
+[Unit]
+Description=Pisowifi portal
+After=network.target mariadb.service pisowifi-firewall.service
+Wants=mariadb.service
+Requires=pisowifi-firewall.service
+
+[Service]
+User=pisowifi
+WorkingDirectory=/opt/pisowifi/server
+ExecStart=/usr/bin/node server.js
+AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_NET_ADMIN
+Environment=PORT=80
+Environment=GATEWAY_MODE=nftables
+Environment=NODE_ENV=production
+Environment=COOKIE_SECURE=false
+Environment=CLIENT_ORIGIN=http://10.0.0.1
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

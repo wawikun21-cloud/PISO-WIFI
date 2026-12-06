@@ -3,11 +3,17 @@ import { createRoot } from "react-dom/client"
 import "./index.css"
 import App from "./App.jsx"
 import { ThemeProvider } from "@/components/theme-provider.jsx"
+import { ErrorBoundary } from "@/components/features/shared/ErrorBoundary.jsx"
+import { SessionBootstrap } from "@/components/features/auth/SessionBootstrap.jsx"
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>
-    <ThemeProvider>
-      <App />
-    </ThemeProvider>
+    <ErrorBoundary>
+      <ThemeProvider>
+        <SessionBootstrap>
+          <App />
+        </SessionBootstrap>
+      </ThemeProvider>
+    </ErrorBoundary>
   </StrictMode>
 )
