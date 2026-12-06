@@ -1,4 +1,5 @@
 import { Navigate, useLocation } from "react-router-dom"
+import { LoadingScreen } from "@/components/features/loading/LoadingScreen.jsx"
 import { useAppStore } from "@/store/appStore.js"
 
 export function ProtectedRoute({ admin = false, children }) {
@@ -7,7 +8,7 @@ export function ProtectedRoute({ admin = false, children }) {
   const location = useLocation()
 
   if (!sessionInitialized) {
-    return null
+    return <LoadingScreen label="Restoring your session..." />
   }
 
   if (!user) {
