@@ -3,6 +3,8 @@ import { CircleCheck, Wifi } from "lucide-react"
 import { z } from "zod"
 import { Button } from "@/components/ui/button"
 import { AppLayout } from "@/components/features/shared/AppLayout.jsx"
+import { DEFAULT_CUSTOMER_NAME } from "@/components/features/appearance/appearanceDefaults.js"
+import { useAppearance } from "@/components/features/appearance/useAppearance.js"
 import { CubeLoader } from "@/components/features/loading/CubeLoader.jsx"
 import { FormField } from "@/components/features/shared/FormField.jsx"
 import { apiRequest } from "@/lib/api.js"
@@ -23,6 +25,7 @@ export function CustomerPortalPage() {
   const [error, setError] = useState("")
   const [message, setMessage] = useState("")
   const [submitting, setSubmitting] = useState(false)
+  const { branding } = useAppearance()
 
   const handleCodeChange = (event) => {
     setCode(event.target.value)
@@ -61,28 +64,36 @@ export function CustomerPortalPage() {
 
   return (
     <AppLayout showTopbar={false}>
-      {/* Centered column: roomy on desktop, full width with 16px gutters on a
-          phone. The min height keeps the form in the middle of the screen. */}
-      <div className="mx-auto flex min-h-[calc(100svh-7rem)] w-full max-w-md flex-col justify-center gap-6 sm:gap-8">
-        <header className="space-y-3 text-center">
-          <div
-            className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-primary/10 text-foreground"
-            aria-hidden="true"
-          >
-            <Wifi className="size-7" />
-          </div>
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-            Wi-Fi Portal
-          </h1>
-          <p className="text-sm text-balance text-muted-foreground sm:text-base">
-            Enter your coupon code to get connected.
-          </p>
-        </header>
-
+      {/* Centered card: roomy on desktop, full width with 16px gutters on a
+          phone. The min height keeps it in the middle of the screen. */}
+      <div className="mx-auto flex min-h-[calc(100svh-7rem)] w-full max-w-md flex-col justify-center">
         <form
-          className="space-y-5 rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-sm sm:p-8"
+          className="space-y-5 rounded-2xl border border-border bg-card/90 p-5 text-card-foreground shadow-sm backdrop-blur-sm sm:p-8"
           onSubmit={handleSubmit}
         >
+          <header className="space-y-3 text-center">
+            <div
+              className="mx-auto flex size-14 items-center justify-center overflow-hidden rounded-2xl bg-primary/10 text-foreground"
+              aria-hidden="true"
+            >
+              {branding.logo ? (
+                <img
+                  className="size-full object-contain"
+                  src={branding.logo.url}
+                  alt=""
+                />
+              ) : (
+                <Wifi className="size-7" />
+              )}
+            </div>
+            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+              {branding.siteName ?? DEFAULT_CUSTOMER_NAME}
+            </h1>
+            <p className="text-sm text-balance text-muted-foreground sm:text-base">
+              Enter your coupon code to get connected.
+            </p>
+          </header>
+
           <FormField
             id={CODE_FIELD_ID}
             label="Coupon code"

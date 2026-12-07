@@ -39,6 +39,10 @@ async function setupTestDatabase() {
     try {
       await testPool.query("SET FOREIGN_KEY_CHECKS = 0")
       for (const table of [
+        "schema_migrations",
+        "page_appearance",
+        "branding_settings",
+        "appearance_media",
         "wifi_sessions",
         "coupons",
         "coupon_batches",

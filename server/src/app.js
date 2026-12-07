@@ -4,16 +4,20 @@ const cors = require("cors")
 const pool = require("./config/database")
 const authRoutes = require("./routes/authRoutes")
 const couponRoutes = require("./routes/couponRoutes")
+const appearanceRoutes = require("./routes/appearanceRoutes")
 const captivePortal = require("./middleware/captivePortal")
+const { getAllowedOrigins } = require("./config/allowedOrigins")
 const { portalStatus } = require("./controllers/portalController")
 
 const app = express()
-const allowedOrigin = process.env.CLIENT_ORIGIN || "http://localhost:5173"
 
 app.use(captivePortal)
 app.use(
   cors({
-    origin: allowedOrigin,
+    // Answers with the one matching origin, never the whole list. Requests
+    // without an Origin header (curl, server-to-server) are not browser CORS.
+    origin: (origin, callback) =>
+      callback(null, !origin || getAllowedOrigins().includes(origin)),
     credentials: true,
   }),
 )
@@ -38,6 +42,7 @@ app.get("/api/health", async (req, res) => {
 app.get("/api/portal/status", portalStatus)
 app.use("/api/auth", authRoutes)
 app.use("/api/coupons", couponRoutes)
+app.use("/api/appearance", appearanceRoutes)
 
 app.use(express.static(path.join(__dirname, "..", "..", "client", "dist")))
 app.get("/{*splat}", (req, res, next) => {

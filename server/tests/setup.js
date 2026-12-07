@@ -1,5 +1,10 @@
 process.env.DB_NAME = "wifi_coupon_portal_test"
 process.env.NODE_ENV = "test"
+process.env.UPLOAD_DIR = require("path").join(
+  require("os").tmpdir(),
+  "wifi-portal-test-uploads",
+)
+process.env.UPLOAD_RATE_LIMIT = "1000"
 process.env.GATEWAY_MODE = "mock"
 process.env.CLIENT_ORIGIN = "http://localhost:5173"
 process.env.LOGIN_RATE_LIMIT = "1000"

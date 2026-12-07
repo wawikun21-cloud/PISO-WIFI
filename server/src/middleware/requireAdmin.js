@@ -1,5 +1,6 @@
 const jwt = require("jsonwebtoken")
 const pool = require("../config/database")
+const { getAllowedOrigins } = require("../config/allowedOrigins")
 
 const COOKIE_NAME = "wifi_admin_token"
 
@@ -76,9 +77,7 @@ async function requireAdmin(req, res, next) {
 
 function requireSameOrigin(req, res, next) {
   const requestOrigin = req.get("Origin")
-  const allowedOrigin =
-    process.env.CLIENT_ORIGIN || "http://localhost:5173"
-  if (requestOrigin && requestOrigin !== allowedOrigin) {
+  if (requestOrigin && !getAllowedOrigins().includes(requestOrigin)) {
     return res.status(403).json({
       success: false,
       message: "Request origin is not allowed.",

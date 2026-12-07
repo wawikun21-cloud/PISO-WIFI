@@ -12,6 +12,7 @@ const {
 
 const MIN_DURATION_SECONDS = 60
 const MAX_DURATION_SECONDS = 30 * 86400
+const COIN_DURATION_SECONDS = 3600 // 1 hour per coin
 
 const generateBatchSchema = z.object({
   batchName: z.string().trim().min(1).max(100),
@@ -20,7 +21,8 @@ const generateBatchSchema = z.object({
     .number()
     .int()
     .min(MIN_DURATION_SECONDS)
-    .max(MAX_DURATION_SECONDS),
+    .max(MAX_DURATION_SECONDS)
+    .optional(),
   redeemBy: z.union([z.string(), z.null()]).optional(),
 })
 
@@ -51,11 +53,17 @@ async function generateCouponBatch(req, res) {
     })
   }
 
-  const { batchName, quantity, durationSeconds } = parsed.data
+  const { batchName, quantity, durationSeconds: providedDurationSeconds } = parsed.data
   const redeemBy = parseRedeemBy(parsed.data.redeemBy)
   if (redeemBy.error) {
     return res.status(400).json({ success: false, message: redeemBy.error })
   }
+
+  // Compute duration from coins inserted (quantity)
+  // 1 coin = 1 hour (3600 seconds), clamped to min/max bounds
+  const durationSeconds = providedDurationSeconds
+    ? providedDurationSeconds
+    : Math.min(Math.max(quantity * COIN_DURATION_SECONDS, MIN_DURATION_SECONDS), MAX_DURATION_SECONDS)
 
   let connection
   try {
@@ -96,6 +104,7 @@ async function generateCouponBatch(req, res) {
         name: batchName,
         quantity,
         durationSeconds,
+        timeLimitSeconds: durationSeconds,
         redeemBy: redeemBy.value
           ? new Date(redeemBy.value + "Z").toISOString()
           : null,

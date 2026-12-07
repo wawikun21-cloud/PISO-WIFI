@@ -10,6 +10,10 @@ const {
   startGatewaySync,
   stopGatewaySync,
 } = require("./src/services/gatewaySync")
+const {
+  runMigrations,
+  isMigrationRunEnabled,
+} = require("./src/services/migrationService")
 
 const PORT = Number(process.env.PORT) || 5000
 
@@ -20,6 +24,19 @@ async function startServer() {
   const connection = await pool.getConnection()
   await connection.ping()
   connection.release()
+
+  // Optional: bring the database up to date before serving requests. If a
+  // migration fails the server does not start, rather than run on a half
+  // updated database.
+  if (isMigrationRunEnabled()) {
+    process.stdout.write("MIGRATION_RUN=true: checking database migrations...\n")
+    const applied = await runMigrations({
+      log: (message) => process.stdout.write(`${message}\n`),
+    })
+    if (applied.length === 0) {
+      process.stdout.write("Database is up to date.\n")
+    }
+  }
 
   startSessionExpirationService()
   startGatewaySync()

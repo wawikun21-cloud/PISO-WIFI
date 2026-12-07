@@ -2,10 +2,18 @@ const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL ??
   (import.meta.env.DEV ? "http://localhost:5000" : "")
 
+// Turns a server path such as "/api/appearance/media/x.png" into a full URL
+// for <img> and <video> tags, which do not go through apiRequest.
+export function resolveApiUrl(path) {
+  return `${API_BASE_URL}${path}`
+}
+
 export async function apiRequest(path, { method = "GET", body } = {}) {
-  const headers = {
-    Accept: "application/json",
-    "Content-Type": "application/json",
+  // A file upload must keep the browser's own multipart Content-Type.
+  const isFormData = body instanceof FormData
+  const headers = { Accept: "application/json" }
+  if (!isFormData) {
+    headers["Content-Type"] = "application/json"
   }
 
   const send = () =>
@@ -13,7 +21,7 @@ export async function apiRequest(path, { method = "GET", body } = {}) {
       method,
       headers,
       credentials: "include",
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined || isFormData ? body : JSON.stringify(body),
     })
   const response = await send()
 

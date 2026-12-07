@@ -3,6 +3,9 @@ const pool = require("../../src/config/database")
 
 async function resetDatabase() {
   await pool.query("SET FOREIGN_KEY_CHECKS = 0")
+  await pool.query("TRUNCATE TABLE page_appearance")
+  await pool.query("TRUNCATE TABLE branding_settings")
+  await pool.query("TRUNCATE TABLE appearance_media")
   await pool.query("TRUNCATE TABLE wifi_sessions")
   await pool.query("TRUNCATE TABLE coupons")
   await pool.query("TRUNCATE TABLE coupon_batches")

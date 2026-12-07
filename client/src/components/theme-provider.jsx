@@ -64,6 +64,18 @@ export function ThemeProvider({
     [storageKey]
   )
 
+  // Lets an administrator choose the starting mode. A visitor who has already
+  // picked light or dark with the toggle keeps their own choice.
+  const applyDefaultTheme = React.useCallback(
+    (mode) => {
+      if (isTheme(localStorage.getItem(storageKey))) {
+        return
+      }
+      setThemeState(isTheme(mode) ? mode : defaultTheme)
+    },
+    [defaultTheme, storageKey]
+  )
+
   const applyTheme = React.useCallback(
     (nextTheme) => {
       const root = document.documentElement
@@ -131,8 +143,9 @@ export function ThemeProvider({
     () => ({
       theme,
       setTheme,
+      applyDefaultTheme,
     }),
-    [theme, setTheme]
+    [theme, setTheme, applyDefaultTheme]
   )
 
   return (

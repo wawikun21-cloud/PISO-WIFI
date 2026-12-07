@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react"
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom"
 import { CustomerPortalPage } from "@/components/features/customer/CustomerPortalPage.jsx"
+import { AppearanceProvider } from "@/components/features/appearance/AppearanceProvider.jsx"
 import { LoadingScreen } from "@/components/features/loading/LoadingScreen.jsx"
 import { NotFoundPage } from "@/components/features/shared/NotFoundPage.jsx"
 import { ProtectedRoute } from "@/components/features/auth/ProtectedRoute.jsx"
@@ -10,6 +11,11 @@ import { ProtectedRoute } from "@/components/features/auth/ProtectedRoute.jsx"
 const AdminDashboardPage = lazy(() =>
   import("@/components/features/admin/AdminDashboardPage.jsx").then(
     (module) => ({ default: module.AdminDashboardPage })
+  )
+)
+const AdminAppearancePage = lazy(() =>
+  import("@/components/features/appearance/AdminAppearancePage.jsx").then(
+    (module) => ({ default: module.AdminAppearancePage })
   )
 )
 const LoginPage = lazy(() =>
@@ -26,24 +32,34 @@ const LogoutPage = lazy(() =>
 export default function App() {
   return (
     <BrowserRouter>
-      <Suspense fallback={<LoadingScreen label="Loading page..." />}>
-        <Routes>
-          <Route path="/" element={<CustomerPortalPage />} />
-          <Route path="/customer" element={<CustomerPortalPage />} />
-          <Route
-            path="/admin"
-            element={
-              <ProtectedRoute admin>
-                <AdminDashboardPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/logout" element={<LogoutPage />} />
-          <Route path="/home" element={<Navigate to="/" replace />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
-      </Suspense>
+      <AppearanceProvider>
+        <Suspense fallback={<LoadingScreen label="Loading page..." />}>
+          <Routes>
+            <Route path="/" element={<CustomerPortalPage />} />
+            <Route path="/customer" element={<CustomerPortalPage />} />
+            <Route
+              path="/admin"
+              element={
+                <ProtectedRoute admin>
+                  <AdminDashboardPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/appearance"
+              element={
+                <ProtectedRoute admin>
+                  <AdminAppearancePage />
+                </ProtectedRoute>
+              }
+            />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/logout" element={<LogoutPage />} />
+            <Route path="/home" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </Suspense>
+      </AppearanceProvider>
     </BrowserRouter>
   )
 }

@@ -47,8 +47,15 @@ const redeemRateLimiter = createRateLimiter({
   message: "Too many redemption attempts. Please try again later.",
 })
 
+const uploadRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: Number(process.env.UPLOAD_RATE_LIMIT) || 30,
+  message: "Too many uploads. Please try again later.",
+})
+
 module.exports = {
   createRateLimiter,
   loginRateLimiter,
   redeemRateLimiter,
+  uploadRateLimiter,
 }
