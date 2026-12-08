@@ -73,8 +73,9 @@ if ! mkdir "$LOCK_DIR" 2>/dev/null; then
   fail "Another deployment may already be running."
 fi
 
+
 # ------------------------------------------------------------
-# 2. Validate GitHub source
+# 2. Validate and update GitHub source
 # ------------------------------------------------------------
 
 log "Checking Git branch and working tree..."
@@ -85,19 +86,24 @@ CURRENT_BRANCH="$(git -C "$REPO_DIR" branch --show-current)"
   fail "Expected branch '$BRANCH', found '$CURRENT_BRANCH'."
 
 [[ -z "$(git -C "$REPO_DIR" status --porcelain)" ]] ||
-  fail "Source repository has uncommitted or untracked changes."
+  fail "Source repository has uncommitted or untracked changes. Commit or resolve them first."
 
-log "Fetching latest GitHub changes..."
+log "Pulling latest changes from GitHub..."
 
-git -C "$REPO_DIR" fetch origin "$BRANCH"
+git -C "$REPO_DIR" pull --ff-only origin "$BRANCH" ||
+  fail "GitHub pull failed. Check for branch conflicts or connection problems."
 
 LOCAL_COMMIT="$(git -C "$REPO_DIR" rev-parse HEAD)"
 REMOTE_COMMIT="$(git -C "$REPO_DIR" rev-parse "origin/$BRANCH")"
 
 [[ "$LOCAL_COMMIT" == "$REMOTE_COMMIT" ]] ||
-  fail "Local source is not equal to origin/$BRANCH. Pull the latest changes first."
+  fail "Local source does not match origin/$BRANCH."
 
-log "GitHub source is synchronized: $LOCAL_COMMIT"
+[[ -z "$(git -C "$REPO_DIR" status --porcelain)" ]] ||
+  fail "Source repository is not clean after GitHub synchronization."
+
+log "GitHub source synchronized successfully: $LOCAL_COMMIT"
+
 
 # ------------------------------------------------------------
 # 3. Prevent accidental dependency mismatch
