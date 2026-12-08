@@ -1,19 +1,42 @@
 const net = require("node:net")
-const pool = require("../config/database")
+const {
+  DEFAULT_RATES,
+  COIN_VALUES,
+  getRates,
+  recordCoinPurchase,
+} = require("../services/coinSessionService")
 
-// In-memory coin slot state with multi-user lock and 30s timeout
-let coinSlotState = {
-  isActive: false,           // session exists
-  accepting: false,          // acceptor enabled (hardware should respect this)
-  pulseCount: 0,
-  coinBreakdown: { 1: 0, 5: 0, 10: 0, 20: 0 },
-  sessionId: null,
-  lastUpdate: Date.now(),
-  // Multi-user lock fields
-  lockedBy: null,            // client identifier (hash of IP + user agent)
-  lockExpiresAt: null,       // timestamp when 30s lock expires
-  timeoutTimer: null,        // setTimeout reference for auto-cancel
+const SESSION_TIMEOUT_MS = 30000
+const RESULT_TTL_MS = 120000
+
+function emptyBreakdown() {
+  return { 1: 0, 5: 0, 10: 0, 20: 0 }
 }
+
+function newState() {
+  return {
+    isActive: false,           // session exists
+    accepting: false,          // acceptor enabled (hardware should respect this)
+    finalizing: false,         // saving to the database right now
+    pulseCount: 0,             // total pesos inserted this session
+    coinBreakdown: emptyBreakdown(),
+    rates: { ...DEFAULT_RATES }, // seconds per coin, fixed when the session starts
+    sessionId: null,
+    lastUpdate: Date.now(),
+    // Multi-user lock fields
+    lockedBy: null,            // client identifier (hash of IP + user agent)
+    lockedByIp: null,          // used to find the client's MAC when saving
+    lockExpiresAt: null,       // timestamp when 30s lock expires
+    timeoutTimer: null,        // setTimeout reference for auto-finish
+  }
+}
+
+// In-memory coin slot state with multi-user lock and 30s inactivity timeout
+let coinSlotState = newState()
+
+// Result of the last finished session per client, so a client whose session
+// was finished by the timer can still see what it got.
+const lastResults = new Map()
 
 // Generate client identifier from request
 function getClientId(req) {
@@ -30,13 +53,12 @@ function getClientId(req) {
   return Math.abs(hash).toString(36)
 }
 
-// Compute duration from coin breakdown
-function computeDurationFromPulses(breakdown) {
-  const durations = { 1: 600, 5: 3600, 10: 7200, 20: 18000 }
+// Compute duration from coin breakdown. `rates` is seconds per coin value.
+function computeDurationFromPulses(breakdown, rates = DEFAULT_RATES) {
   let total = 0
   for (const [value, count] of Object.entries(breakdown)) {
-    if (durations[value]) {
-      total += durations[value] * count
+    if (rates[value]) {
+      total += rates[value] * count
     }
   }
   return total
@@ -58,14 +80,27 @@ function clearTimeoutTimer() {
   }
 }
 
-// Start 30-second timeout timer (auto-cancels session)
+// Start the 30-second inactivity timer. When it fires, a session that has
+// coins is finished and paid out; an empty one is just closed. Coins that were
+// paid for are never thrown away.
 function startTimeoutTimer() {
   clearTimeoutTimer()
-  coinSlotState.lockExpiresAt = Date.now() + 30000 // 30 seconds
-  coinSlotState.timeoutTimer = setTimeout(() => {
-    console.log("[CoinSlot] 30s timeout reached, auto-cancelling session")
-    cancelSessionInternal()
-  }, 30000)
+  coinSlotState.lockExpiresAt = Date.now() + SESSION_TIMEOUT_MS
+  coinSlotState.timeoutTimer = setTimeout(async () => {
+    coinSlotState.timeoutTimer = null
+    if (coinSlotState.pulseCount > 0) {
+      console.log("[CoinSlot] 30s with no coin, finishing session with the coins inserted")
+      const result = await finishSession()
+      if (!result.ok && coinSlotState.isActive) {
+        // Could not save (e.g. database down). Keep the coins and try again.
+        startTimeoutTimer()
+      }
+    } else {
+      console.log("[CoinSlot] 30s timeout reached, closing empty session")
+      cancelSessionInternal()
+    }
+  }, SESSION_TIMEOUT_MS)
+  coinSlotState.timeoutTimer.unref?.()
 }
 
 // Reset timeout timer to 30 seconds from now
@@ -73,28 +108,10 @@ function resetTimeoutTimer() {
   startTimeoutTimer()
 }
 
-// Internal session cancellation (called by timeout or explicit cancel)
+// Internal session cancellation (empty sessions only)
 function cancelSessionInternal() {
   clearTimeoutTimer()
-  coinSlotState = {
-    isActive: false,
-    accepting: false,
-    pulseCount: 0,
-    coinBreakdown: { 1: 0, 5: 0, 10: 0, 20: 0 },
-    sessionId: null,
-    lastUpdate: Date.now(),
-    lockedBy: null,
-    lockExpiresAt: null,
-    timeoutTimer: null,
-  }
-}
-
-// Release lock (called by finalize or explicit cancel)
-function releaseLock() {
-  clearTimeoutTimer()
-  coinSlotState.lockedBy = null
-  coinSlotState.lockExpiresAt = null
-  coinSlotState.accepting = false
+  coinSlotState = newState()
 }
 
 // Check if lock is expired
@@ -114,19 +131,106 @@ function getTimeRemaining() {
   return remaining
 }
 
+// Credit one coin to the active session. Called by the GPIO pulse reader (and
+// by the local test endpoint). The coin belongs to whoever holds the lock.
+function registerCoin(value, source = "hardware") {
+  if (!COIN_VALUES.includes(value)) {
+    return { ok: false, reason: "invalid_value" }
+  }
+  if (!coinSlotState.isActive || !coinSlotState.accepting || coinSlotState.finalizing) {
+    console.warn(`[CoinSlot] P${value} coin (${source}) ignored: no session is accepting coins`)
+    return { ok: false, reason: "not_accepting" }
+  }
+
+  coinSlotState.pulseCount += value
+  coinSlotState.coinBreakdown[value] = (coinSlotState.coinBreakdown[value] || 0) + 1
+  coinSlotState.lastUpdate = Date.now()
+  // Reset timeout timer on each coin insert
+  resetTimeoutTimer()
+  console.log(`[CoinSlot] P${value} coin (${source}); total P${coinSlotState.pulseCount}`)
+  return { ok: true }
+}
+
+// Saves the session, opens access and clears the state. Used by the Done
+// Paying button and by the inactivity timer. If saving fails the coins stay in
+// the session so nothing paid is lost.
+async function finishSession() {
+  const state = coinSlotState
+  if (!state.isActive || state.finalizing) return { ok: false, reason: "busy" }
+  if (state.pulseCount === 0) return { ok: false, reason: "no_coins" }
+
+  state.finalizing = true
+  state.accepting = false
+  clearTimeoutTimer()
+
+  const breakdown = { ...state.coinBreakdown }
+  const totalPesos = state.pulseCount
+  const totalSeconds = computeDurationFromPulses(breakdown, state.rates)
+  const clientId = state.lockedBy
+
+  try {
+    const saved = await recordCoinPurchase({
+      sessionRef: state.sessionId,
+      clientIp: state.lockedByIp,
+      breakdown,
+      totalPesos,
+      totalSeconds,
+    })
+    if (!saved.ok) {
+      state.finalizing = false
+      state.accepting = true
+      return { ok: false, reason: saved.reason }
+    }
+
+    const result = {
+      sessionId: state.sessionId,
+      totalPesos,
+      coinBreakdown: Object.entries(breakdown)
+        .filter(([, count]) => count > 0)
+        .map(([value, quantity]) => ({ valuePesos: Number(value), quantity })),
+      totalDuration: totalSeconds,
+      formattedDuration: formatDuration(totalSeconds),
+      expiresAt: saved.expiresAt.toISOString(),
+      finishedAt: Date.now(),
+    }
+    lastResults.set(clientId, result)
+    coinSlotState = newState()
+    return { ok: true, result }
+  } catch (error) {
+    console.error("[CoinSlot] Saving the coin session failed:", error.message)
+    state.finalizing = false
+    state.accepting = true
+    return { ok: false, reason: "error" }
+  }
+}
+
+function recentResultFor(clientId) {
+  const result = lastResults.get(clientId)
+  if (!result) return null
+  if (Date.now() - result.finishedAt > RESULT_TTL_MS) {
+    lastResults.delete(clientId)
+    return null
+  }
+  return result
+}
+
 async function getCoinSlotStatus(req, res) {
   const clientId = getClientId(req)
-  const duration = computeDurationFromPulses(coinSlotState.coinBreakdown)
+  const duration = computeDurationFromPulses(coinSlotState.coinBreakdown, coinSlotState.rates)
   const timeRemaining = getTimeRemaining()
   const isLockedByMe = ownsLock(clientId)
   const isLocked = coinSlotState.lockedBy !== null && coinSlotState.isActive
+  const rates = coinSlotState.isActive ? coinSlotState.rates : await getRates()
 
+  res.set("Cache-Control", "no-store")
   return res.json({
     success: true,
     isActive: coinSlotState.isActive,
     accepting: coinSlotState.accepting,
     pulseCount: coinSlotState.pulseCount,
+    totalPesos: coinSlotState.pulseCount,
     coinBreakdown: coinSlotState.coinBreakdown,
+    rates,
     totalDuration: duration,
     formattedDuration: formatDuration(duration),
     sessionId: coinSlotState.sessionId,
@@ -137,6 +241,7 @@ async function getCoinSlotStatus(req, res) {
     timeRemaining,
     isLockedByCurrentClient: isLockedByMe,
     isLocked,
+    lastResult: recentResultFor(clientId),
   })
 }
 
@@ -153,6 +258,15 @@ async function startCoinSession(req, res) {
         lockedBy: coinSlotState.lockedBy,
         timeRemaining: getTimeRemaining(),
       })
+    } else if (coinSlotState.pulseCount > 0 || coinSlotState.finalizing) {
+      // The previous user's coins are still being paid out. Do not discard them.
+      return res.status(409).json({
+        success: false,
+        lockAcquired: false,
+        message: "Another user is inserting coins",
+        lockedBy: coinSlotState.lockedBy,
+        timeRemaining: 0,
+      })
     } else {
       // Lock expired, clear it
       cancelSessionInternal()
@@ -163,28 +277,39 @@ async function startCoinSession(req, res) {
   if (coinSlotState.lockedBy === clientId && coinSlotState.isActive) {
     // Reset timer
     startTimeoutTimer()
-    const duration = computeDurationFromPulses(coinSlotState.coinBreakdown)
     return res.json({
       success: true,
       lockAcquired: true,
       message: "Session re-acquired. Insert coins.",
       sessionId: coinSlotState.sessionId,
       timeRemaining: getTimeRemaining(),
+      lockExpiresAt: new Date(coinSlotState.lockExpiresAt).toISOString(),
     })
   }
 
-  // Start new session and acquire lock
+  // Start new session and acquire lock. The rates are fixed now so the price
+  // cannot change while the customer is inserting coins.
+  const rates = await getRates()
+  // Another request may have taken the lock while the rates were loading.
+  if (coinSlotState.lockedBy && coinSlotState.lockedBy !== clientId) {
+    return res.status(409).json({
+      success: false,
+      lockAcquired: false,
+      message: "Another user is inserting coins",
+      lockedBy: coinSlotState.lockedBy,
+      timeRemaining: getTimeRemaining(),
+    })
+  }
   coinSlotState = {
+    ...newState(),
     isActive: true,
     accepting: true,
-    pulseCount: 0,
-    coinBreakdown: { 1: 0, 5: 0, 10: 0, 20: 0 },
+    rates,
     sessionId: `session_${Date.now()}`,
-    lastUpdate: Date.now(),
     lockedBy: clientId,
-    lockExpiresAt: null,
-    timeoutTimer: null,
+    lockedByIp: req.socket?.remoteAddress || null,
   }
+  lastResults.delete(clientId)
 
   startTimeoutTimer()
 
@@ -194,54 +319,37 @@ async function startCoinSession(req, res) {
     message: "Coin session started. Insert coins.",
     sessionId: coinSlotState.sessionId,
     timeRemaining: getTimeRemaining(),
+    lockExpiresAt: new Date(coinSlotState.lockExpiresAt).toISOString(),
+  })
+}
+
+// Test / manual coin endpoint. The real coin acceptor is read from GPIO, so
+// this is only reachable from the Pi itself (or when COIN_SIMULATE=true), and
+// it credits the active session regardless of which phone holds the lock.
+function requireInsertAccess(req, res, next) {
+  const remote = req.socket?.remoteAddress || ""
+  const isLocal = remote === "127.0.0.1" || remote === "::1" || remote === "::ffff:127.0.0.1"
+  if (isLocal || process.env.COIN_SIMULATE === "true") return next()
+  return res.status(403).json({
+    success: false,
+    message: "Coins are detected by the coin acceptor only.",
   })
 }
 
 async function insertCoin(req, res) {
-  const clientId = getClientId(req)
-  const { value } = req.body
+  const { value } = req.body || {}
 
   // Validate coin value
-  if (![1, 5, 10, 20].includes(value)) {
+  if (!COIN_VALUES.includes(value)) {
     return res.status(400).json({ success: false, message: "Invalid coin value" })
   }
 
-  // Check if session is active
-  if (!coinSlotState.isActive) {
-    return res.status(400).json({ success: false, message: "No active coin session. Start a session first." })
+  const credited = registerCoin(value, "manual")
+  if (!credited.ok) {
+    return res.status(400).json({ success: false, message: "No session is accepting coins. Press Insert Coin first." })
   }
 
-  // Check if lock is owned by current client
-  if (!ownsLock(clientId)) {
-    return res.status(403).json({
-      success: false,
-      message: "Session locked by another user",
-      lockedBy: coinSlotState.lockedBy,
-      timeRemaining: getTimeRemaining(),
-    })
-  }
-
-  // Check if accepting coins
-  if (!coinSlotState.accepting) {
-    return res.status(400).json({ success: false, message: "Coin acceptor not ready. Start a session first." })
-  }
-
-  // Check if lock expired
-  if (isLockExpired()) {
-    cancelSessionInternal()
-    return res.status(400).json({ success: false, message: "Session expired. Please start again." })
-  }
-
-  // Insert coin
-  coinSlotState.pulseCount += value
-  coinSlotState.coinBreakdown[value] = (coinSlotState.coinBreakdown[value] || 0) + 1
-  coinSlotState.lastUpdate = Date.now()
-
-  // Reset timeout timer on each coin insert
-  resetTimeoutTimer()
-
-  const duration = computeDurationFromPulses(coinSlotState.coinBreakdown)
-
+  const duration = computeDurationFromPulses(coinSlotState.coinBreakdown, coinSlotState.rates)
   return res.json({
     success: true,
     message: `₱${value} coin inserted`,
@@ -258,6 +366,11 @@ async function finalizeCoinSession(req, res) {
 
   // Check if session is active
   if (!coinSlotState.isActive) {
+    // The timer may already have finished this session for the customer.
+    const done = recentResultFor(clientId)
+    if (done) {
+      return res.json({ success: true, message: "Access granted!", ...done })
+    }
     return res.status(400).json({ success: false, message: "No active coin session" })
   }
 
@@ -271,35 +384,28 @@ async function finalizeCoinSession(req, res) {
     })
   }
 
-  const duration = computeDurationFromPulses(coinSlotState.coinBreakdown)
-  const sessionId = coinSlotState.sessionId
+  if (coinSlotState.pulseCount === 0) {
+    return res.status(400).json({ success: false, message: "No coins inserted. Please insert coins first." })
+  }
 
-  // Create coupon batch with the computed duration
-  const coinBreakdown = Object.entries(coinSlotState.coinBreakdown)
-    .filter(([_, count]) => count > 0)
-    .map(([value, quantity]) => ({ valuePesos: parseInt(value), quantity }))
-
-  // Release lock and reset state
-  releaseLock()
-  coinSlotState = {
-    isActive: false,
-    accepting: false,
-    pulseCount: 0,
-    coinBreakdown: { 1: 0, 5: 0, 10: 0, 20: 0 },
-    sessionId: null,
-    lastUpdate: Date.now(),
-    lockedBy: null,
-    lockExpiresAt: null,
-    timeoutTimer: null,
+  const outcome = await finishSession()
+  if (!outcome.ok) {
+    if (outcome.reason === "busy") {
+      // The timer got there first.
+      const done = recentResultFor(clientId)
+      if (done) return res.json({ success: true, message: "Access granted!", ...done })
+    }
+    const message =
+      outcome.reason === "no_mac"
+        ? "Connect to the Wi-Fi network, then try again. Your coins are kept."
+        : "Unable to save your coins right now. Please try again."
+    return res.status(outcome.reason === "no_mac" ? 400 : 500).json({ success: false, message })
   }
 
   return res.json({
     success: true,
     message: "Access granted!",
-    sessionId,
-    coinBreakdown,
-    totalDuration: duration,
-    formattedDuration: formatDuration(duration),
+    ...outcome.result,
   })
 }
 
@@ -321,12 +427,20 @@ async function cancelCoinSession(req, res) {
     })
   }
 
+  // Coins are already paid. Cancelling would throw the money away.
+  if (coinSlotState.pulseCount > 0 || coinSlotState.finalizing) {
+    return res.status(409).json({
+      success: false,
+      message: "Coins were already inserted. Press DONE PAYING to get your time.",
+    })
+  }
+
   cancelSessionInternal()
 
-   return res.json({
-     success: true,
-     message: "Session cancelled",
-   })
+  return res.json({
+    success: true,
+    message: "Session cancelled",
+  })
 }
 
 // The Orange Pi connects directly to clients, so the socket address is authoritative.
@@ -377,6 +491,8 @@ module.exports = {
   cancelCoinSession,
   formatDuration,
   computeDurationFromPulses,
+  registerCoin,
+  requireInsertAccess,
   findClientIp,
   checkIp,
 }

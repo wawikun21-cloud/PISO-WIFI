@@ -36,6 +36,8 @@ export function CoinInsertion({ onSuccess }) {
   const countdownIntervalRef = useRef(null)
   const lastPulseCountRef = useRef(0)
   const lastLockStateRef = useRef(null)
+  const mySessionRef = useRef(null)
+  const handledResultRef = useRef(null)
 
   const formatDuration = (seconds) => {
     const hrs = Math.floor(seconds / 3600).toString().padStart(2, "0")
@@ -101,6 +103,20 @@ export function CoinInsertion({ onSuccess }) {
     try {
       const data = await coinSlotApi.startSession()
       if (data.lockAcquired) {
+        mySessionRef.current = data.sessionId ?? null
+        // Update the lock status together with the phase. Otherwise the effect
+        // below sees the old "no lock" status for one render and sends the
+        // screen straight back to "Insert Coin".
+        setStatus((previous) => ({
+          ...previous,
+          isActive: true,
+          accepting: true,
+          isLocked: true,
+          isLockedByCurrentClient: true,
+          lockExpiresAt: data.lockExpiresAt ?? previous.lockExpiresAt,
+          timeRemaining: data.timeRemaining ?? previous.timeRemaining,
+          sessionId: data.sessionId ?? previous.sessionId,
+        }))
         setPhase("waiting")
         setMessage("Coin acceptor enabled. Insert coins within 30 seconds.")
         if (data.timeRemaining) {
@@ -110,6 +126,7 @@ export function CoinInsertion({ onSuccess }) {
           startCountdown(new Date(data.lockExpiresAt).getTime())
         }
         startPolling()
+        fetchStatus()
       } else {
         // Locked by another user
         setPhase("locked")
@@ -125,7 +142,7 @@ export function CoinInsertion({ onSuccess }) {
     } finally {
       setSubmitting(false)
     }
-  }, [startCountdown, startPolling])
+  }, [startCountdown, startPolling, fetchStatus])
 
   const handleFinalize = useCallback(async () => {
     if (status.pulseCount === 0) {
@@ -136,7 +153,12 @@ export function CoinInsertion({ onSuccess }) {
     setSubmitting(true)
     try {
       const data = await coinSlotApi.finalizeSession()
-      setMessage(data.message || "Access granted!")
+      handledResultRef.current = data.sessionId ?? true
+      setMessage(
+        data.totalPesos
+          ? `₱${data.totalPesos} paid. ${data.formattedDuration} of Wi-Fi added.`
+          : data.message || "Access granted!",
+      )
       stopPolling()
       if (countdownIntervalRef.current) {
         clearInterval(countdownIntervalRef.current)
@@ -209,7 +231,7 @@ export function CoinInsertion({ onSuccess }) {
   useEffect(() => {
     if (status.isLocked) {
       if (status.isLockedByCurrentClient) {
-        if (status.accepting) {
+        if (status.pulseCount === 0) {
           // eslint-disable-next-line react-hooks/set-state-in-effect -- sync state update based on server status
           setPhase("waiting")
         } else {
@@ -234,18 +256,29 @@ export function CoinInsertion({ onSuccess }) {
           clearInterval(countdownIntervalRef.current)
           countdownIntervalRef.current = null
         }
+        const result = status.lastResult
+        if (
+          result &&
+          result.sessionId === mySessionRef.current &&
+          handledResultRef.current !== result.sessionId
+        ) {
+          // The 30 second timer finished the session for us: coins were saved.
+          handledResultRef.current = result.sessionId
+          setMessage(`₱${result.totalPesos} paid. ${result.formattedDuration} of Wi-Fi added.`)
+          if (onSuccess) onSuccess(result)
+        }
         setPhase("idle")
       }
     }
     lastLockStateRef.current = { isLocked: status.isLocked, isLockedByMe: status.isLockedByCurrentClient }
-  }, [status.isLocked, status.isLockedByCurrentClient, status.accepting, status.lockExpiresAt, phase, startCountdown, startPolling, stopPolling])
+  }, [status.isLocked, status.isLockedByCurrentClient, status.pulseCount, status.lockExpiresAt, status.lastResult, phase, startCountdown, startPolling, stopPolling, onSuccess])
 
   // Detect new coins inserted
   useEffect(() => {
     if (status.isActive && status.pulseCount > lastPulseCountRef.current) {
       const newCoins = status.pulseCount - lastPulseCountRef.current
       lastPulseCountRef.current = status.pulseCount
-      setMessage(`Coin detected! +${newCoins} pulse(s) - Timer reset to 30s`)
+      setMessage(`Coin detected! +₱${newCoins} (total ₱${status.pulseCount}). Timer reset to 30s.`)
       setPhase("inserting")
     }
   }, [status.pulseCount, status.isActive])
@@ -385,10 +418,7 @@ export function CoinInsertion({ onSuccess }) {
                           </span>
                           {count > 0 && (
                             <span className="text-xs text-muted-foreground">
-                              {formatDuration(
-                                (value === 1 ? 600 : value === 5 ? 3600 : value === 10 ? 7200 : 18000) *
-                                  count
-                              )}
+                              {formatDuration((status.rates?.[value] ?? 0) * count)}
                             </span>
                           )}
                         </div>
@@ -406,6 +436,19 @@ export function CoinInsertion({ onSuccess }) {
           </div>
         )}
       </div>
+
+      {phase === "waiting" || phase === "inserting" ? (
+        <div className="grid grid-cols-2 gap-3" aria-live="polite">
+          <div className="rounded-lg border border-border bg-card p-3 text-center">
+            <p className="text-xs text-muted-foreground">Coins inserted</p>
+            <p className="text-2xl font-bold">₱{status.pulseCount}</p>
+          </div>
+          <div className="rounded-lg border border-border bg-card p-3 text-center">
+            <p className="text-xs text-muted-foreground">Wi-Fi time</p>
+            <p className="font-mono text-2xl font-bold">{status.formattedDuration}</p>
+          </div>
+        </div>
+      ) : null}
 
       {error ? (
         <div
@@ -470,11 +513,16 @@ export function CoinInsertion({ onSuccess }) {
                 </>
               )}
             </Button>
+            {status.pulseCount === 0 ? (
+              <p className="text-center text-xs text-muted-foreground">
+                Insert a coin and DONE PAYING will turn on.
+              </p>
+            ) : null}
             <Button
               variant="outline"
               className="h-10 w-full"
               onClick={handleCancel}
-              disabled={submitting}
+              disabled={submitting || status.pulseCount > 0}
             >
               <RotateCcw className="mr-2 size-4" />
               Cancel

@@ -11,6 +11,11 @@ const {
   stopGatewaySync,
 } = require("./src/services/gatewaySync")
 const {
+  startCoinPulseReader,
+  stopCoinPulseReader,
+} = require("./src/services/coinPulseReader")
+const { registerCoin } = require("./src/controllers/coinSlotController")
+const {
   runMigrations,
   isMigrationRunEnabled,
 } = require("./src/services/migrationService")
@@ -40,6 +45,10 @@ async function startServer() {
 
   startSessionExpirationService()
   startGatewaySync()
+  // Coin acceptor on GPIO (does nothing unless COIN_GPIO_LINE is set).
+  startCoinPulseReader({ onCoin: (pesos) => registerCoin(pesos, "hardware") }).catch(
+    (error) => console.error("[CoinReader] failed to start:", error.message),
+  )
 
   const server = app.listen(PORT, () => {
     process.stdout.write(`Server running on http://localhost:${PORT}\n`)
@@ -51,6 +60,7 @@ async function startServer() {
     isShuttingDown = true
     stopSessionExpirationService()
     stopGatewaySync()
+    stopCoinPulseReader()
     server.close(async () => {
       await pool.end()
       process.exit(0)

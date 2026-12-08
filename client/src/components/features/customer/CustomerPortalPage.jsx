@@ -63,7 +63,10 @@ export function CustomerPortalPage() {
     }
   }
 
-  const handleCoinSuccess = () => {
+  const handleCoinSuccess = (result) => {
+    if (result?.totalPesos) {
+      setMessage(`₱${result.totalPesos} paid. ${result.formattedDuration} of Wi-Fi added.`)
+    }
     setMode("voucher")
   }
 
