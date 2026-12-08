@@ -53,9 +53,17 @@ const uploadRateLimiter = createRateLimiter({
   message: "Too many uploads. Please try again later.",
 })
 
+// Coin slot rate limiter - much higher limits for hardware polling
+const coinSlotRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: Number(process.env.COIN_SLOT_RATE_LIMIT) || 1000,
+  message: "Too many coin slot requests. Please try again later.",
+})
+
 module.exports = {
   createRateLimiter,
   loginRateLimiter,
   redeemRateLimiter,
   uploadRateLimiter,
+  coinSlotRateLimiter,
 }

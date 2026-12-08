@@ -9,12 +9,15 @@ const {
   allowClient,
   normalizeIp,
 } = require("../services/gateway")
+const {
+  computeDurationFromCoins,
+} = require("./coinDenominationController")
 
 const MIN_DURATION_SECONDS = 60
 const MAX_DURATION_SECONDS = 30 * 86400
-const COIN_DURATION_SECONDS = 3600 // 1 hour per coin
 
-const generateBatchSchema = z.object({
+// Schema for legacy format (quantity + optional durationSeconds)
+const legacyBatchSchema = z.object({
   batchName: z.string().trim().min(1).max(100),
   quantity: z.number().int().min(1).max(500),
   durationSeconds: z
@@ -25,6 +28,21 @@ const generateBatchSchema = z.object({
     .optional(),
   redeemBy: z.union([z.string(), z.null()]).optional(),
 })
+
+// Schema for new coin-based format (coinBreakdown array)
+const coinBreakdownSchema = z.object({
+  batchName: z.string().trim().min(1).max(100),
+  coinBreakdown: z.array(
+    z.object({
+      valuePesos: z.number().positive().max(1000),
+      quantity: z.number().int().min(1).max(500),
+    })
+  ).min(1),
+  redeemBy: z.union([z.string(), z.null()]).optional(),
+})
+
+// Combined schema accepting either format
+const generateBatchSchema = z.union([legacyBatchSchema, coinBreakdownSchema])
 
 function toSqlDate(date) {
   return date.toISOString().slice(0, 19).replace("T", " ")
@@ -53,17 +71,39 @@ async function generateCouponBatch(req, res) {
     })
   }
 
-  const { batchName, quantity, durationSeconds: providedDurationSeconds } = parsed.data
-  const redeemBy = parseRedeemBy(parsed.data.redeemBy)
+  const data = parsed.data
+  const { batchName, redeemBy: redeemByInput } = data
+  const redeemBy = parseRedeemBy(redeemByInput)
   if (redeemBy.error) {
     return res.status(400).json({ success: false, message: redeemBy.error })
   }
 
-  // Compute duration from coins inserted (quantity)
-  // 1 coin = 1 hour (3600 seconds), clamped to min/max bounds
-  const durationSeconds = providedDurationSeconds
-    ? providedDurationSeconds
-    : Math.min(Math.max(quantity * COIN_DURATION_SECONDS, MIN_DURATION_SECONDS), MAX_DURATION_SECONDS)
+  // Determine if using coin breakdown or legacy format
+  const hasCoinBreakdown = Array.isArray(data.coinBreakdown)
+  let quantity
+  let durationSeconds
+
+  if (hasCoinBreakdown) {
+    // New format: compute duration from coin breakdown using configured denominations
+    durationSeconds = await computeDurationFromCoins(data.coinBreakdown)
+    quantity = data.coinBreakdown.reduce((sum, coin) => sum + coin.quantity, 0)
+
+    if (durationSeconds === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "No valid active coin denominations found for the provided breakdown.",
+      })
+    }
+
+    // Clamp to min/max bounds
+    durationSeconds = Math.min(Math.max(durationSeconds, MIN_DURATION_SECONDS), MAX_DURATION_SECONDS)
+  } else {
+    // Legacy format: use provided durationSeconds or compute from quantity (1 hour per coin fallback)
+    quantity = data.quantity
+    durationSeconds = data.durationSeconds
+      ? data.durationSeconds
+      : Math.min(Math.max(quantity * 3600, MIN_DURATION_SECONDS), MAX_DURATION_SECONDS)
+  }
 
   let connection
   try {
@@ -74,7 +114,7 @@ async function generateCouponBatch(req, res) {
       `INSERT INTO coupon_batches
        (batch_name, quantity, duration_seconds, redeem_by, created_by)
        VALUES (?, ?, ?, ?, ?)`,
-      [batchName, quantity, durationSeconds, redeemBy.value, req.admin.id],
+      [batchName, quantity, durationSeconds, redeemBy.value, req.admin.id]
     )
     const batchId = batchResult.insertId
     const coupons = Array.from({ length: quantity }, () => {
@@ -92,7 +132,7 @@ async function generateCouponBatch(req, res) {
       `INSERT INTO coupons
        (batch_id, code_hash, duration_seconds, redeem_by)
        VALUES ?`,
-      [values],
+      [values]
     )
     await connection.commit()
 
@@ -333,6 +373,7 @@ async function listCouponBatches(req, res) {
       batchName: row.batch_name,
       quantity: row.quantity,
       durationSeconds: row.duration_seconds,
+      timeLimitSeconds: row.duration_seconds,
       redeemBy: toIsoDate(row.redeem_by),
       createdBy: row.created_by,
       createdAt: toIsoDate(row.created_at),
@@ -404,6 +445,7 @@ async function getCouponBatch(req, res) {
         batchName: row.batch_name,
         quantity: row.quantity,
         durationSeconds: row.duration_seconds,
+        timeLimitSeconds: row.duration_seconds,
         redeemBy: toIsoDate(row.redeem_by),
         createdBy: row.created_by,
         createdByUsername: row.created_by_username || null,

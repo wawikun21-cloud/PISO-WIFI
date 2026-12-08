@@ -39,9 +39,23 @@ describe("isMigrationRunEnabled", () => {
     ["1", false],
     ["yes", false],
     ["", false],
-    [undefined, false],
   ])("%p -> %p", (value, expected) => {
     expect(isMigrationRunEnabled(value)).toBe(expected)
+  })
+
+  it("defaults to disabled when the environment variable is unset", () => {
+    const original = process.env.MIGRATION_RUN
+    delete process.env.MIGRATION_RUN
+
+    try {
+      expect(isMigrationRunEnabled()).toBe(false)
+    } finally {
+      if (original === undefined) {
+        delete process.env.MIGRATION_RUN
+      } else {
+        process.env.MIGRATION_RUN = original
+      }
+    }
   })
 })
 

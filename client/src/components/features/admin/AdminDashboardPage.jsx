@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { AppLayout } from "@/components/features/shared/AppLayout.jsx"
 import { Button } from "@/components/ui/button"
-import { apiRequest } from "@/lib/api.js"
+import { apiRequest, resolveApiUrl } from "@/lib/api.js"
 
 export function AdminDashboardPage() {
   const [batches, setBatches] = useState([])
@@ -86,7 +86,7 @@ export function AdminDashboardPage() {
 
   const exportBatch = (batchId) => {
     window.location.assign(
-      `${import.meta.env.VITE_API_BASE_URL || ""}/api/coupons/batches/${batchId}/export`
+      resolveApiUrl(`/api/coupons/batches/${batchId}/export`)
     )
   }
 

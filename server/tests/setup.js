@@ -1,5 +1,6 @@
 process.env.DB_NAME = "wifi_coupon_portal_test"
 process.env.NODE_ENV = "test"
+process.env.MIGRATION_RUN = "false"
 process.env.UPLOAD_DIR = require("path").join(
   require("os").tmpdir(),
   "wifi-portal-test-uploads",

@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { CircleCheck, Wifi } from "lucide-react"
+import { CircleCheck, Wifi, Coins } from "lucide-react"
 import { z } from "zod"
 import { Button } from "@/components/ui/button"
 import { AppLayout } from "@/components/features/shared/AppLayout.jsx"
@@ -8,6 +8,7 @@ import { useAppearance } from "@/components/features/appearance/useAppearance.js
 import { CubeLoader } from "@/components/features/loading/CubeLoader.jsx"
 import { FormField } from "@/components/features/shared/FormField.jsx"
 import { apiRequest } from "@/lib/api.js"
+import { CoinInsertion } from "./CoinInsertion.jsx"
 
 const redemptionSchema = z.object({
   code: z
@@ -25,11 +26,11 @@ export function CustomerPortalPage() {
   const [error, setError] = useState("")
   const [message, setMessage] = useState("")
   const [submitting, setSubmitting] = useState(false)
+  const [mode, setMode] = useState("voucher") // "voucher" or "coins"
   const { branding } = useAppearance()
 
   const handleCodeChange = (event) => {
     setCode(event.target.value)
-    // A success message about the previous code would be misleading now.
     setMessage("")
   }
 
@@ -62,26 +63,23 @@ export function CustomerPortalPage() {
     }
   }
 
+  const handleCoinSuccess = () => {
+    setMode("voucher")
+  }
+
   return (
     <AppLayout showTopbar={false}>
       {/* Centered card: roomy on desktop, full width with 16px gutters on a
           phone. The min height keeps it in the middle of the screen. */}
       <div className="mx-auto flex min-h-[calc(100svh-7rem)] w-full max-w-md flex-col justify-center">
-        <form
-          className="space-y-5 rounded-2xl border border-border bg-card/90 p-5 text-card-foreground shadow-sm backdrop-blur-sm sm:p-8"
-          onSubmit={handleSubmit}
-        >
+        <div className="space-y-5 rounded-2xl border border-border bg-card/90 p-5 text-card-foreground shadow-sm backdrop-blur-sm sm:p-8">
           <header className="space-y-3 text-center">
             <div
               className="mx-auto flex size-14 items-center justify-center overflow-hidden rounded-2xl bg-primary/10 text-foreground"
               aria-hidden="true"
             >
               {branding.logo ? (
-                <img
-                  className="size-full object-contain"
-                  src={branding.logo.url}
-                  alt=""
-                />
+                <img className="size-full object-contain" src={branding.logo.url} alt="" />
               ) : (
                 <Wifi className="size-7" />
               )}
@@ -90,68 +88,88 @@ export function CustomerPortalPage() {
               {branding.siteName ?? DEFAULT_CUSTOMER_NAME}
             </h1>
             <p className="text-sm text-balance text-muted-foreground sm:text-base">
-              Enter your coupon code to get connected.
+              Choose how you want to get connected.
             </p>
           </header>
 
-          <FormField
-            id={CODE_FIELD_ID}
-            label="Coupon code"
-            hint="Letters, numbers, and hyphens only."
-            error={error}
-          >
-            <input
-              id={CODE_FIELD_ID}
-              name="code"
-              value={code}
-              onChange={handleCodeChange}
-              placeholder="e.g. WIFI-1234-ABCD"
-              // 16px text stops iOS Safari from zooming in when focused.
-              className="h-12 w-full rounded-lg border border-input bg-background px-3 font-mono text-base tracking-wide outline-none placeholder:text-muted-foreground/70 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20"
-              aria-invalid={Boolean(error)}
-              aria-describedby={`${CODE_FIELD_ID}-${error ? "error" : "hint"}`}
-              autoComplete="off"
-              autoCorrect="off"
-              spellCheck={false}
-              enterKeyHint="go"
-              maxLength={100}
-              readOnly={submitting}
-            />
-          </FormField>
-
-          {message ? (
-            <div
-              className="flex items-start gap-2 rounded-lg border border-primary/30 bg-primary/10 p-3 text-sm"
-              role="status"
+          {/* Mode toggle */}
+          <div className="flex gap-2 rounded-lg border border-border bg-muted/30 p-1">
+            <Button
+              type="button"
+              variant={mode === "voucher" ? "default" : "ghost"}
+              className="flex-1"
+              onClick={() => setMode("voucher")}
             >
-              <CircleCheck
-                className="mt-0.5 size-4 shrink-0"
-                aria-hidden="true"
-              />
-              <p>{message}</p>
-            </div>
-          ) : null}
+              <Wifi className="mr-2 size-4" aria-hidden="true" />
+              Redeem Voucher
+            </Button>
+            <Button
+              type="button"
+              variant={mode === "coins" ? "default" : "ghost"}
+              className="flex-1"
+              onClick={() => setMode("coins")}
+            >
+              <Coins className="mr-2 size-4" aria-hidden="true" />
+              Insert Coins
+            </Button>
+          </div>
 
-          <Button
-            type="submit"
-            className="h-12 w-full text-base"
-            disabled={submitting}
-            aria-busy={submitting}
-          >
-            {submitting ? (
-              <>
-                <CubeLoader
-                  className="size-8"
-                  tone="onPrimary"
-                  strokeWidth={0.2}
+          {mode === "voucher" ? (
+            <form className="space-y-5" onSubmit={handleSubmit}>
+              <FormField
+                id={CODE_FIELD_ID}
+                label="Coupon code"
+                hint="Letters, numbers, and hyphens only."
+                error={error}
+              >
+                <input
+                  id={CODE_FIELD_ID}
+                  name="code"
+                  value={code}
+                  onChange={handleCodeChange}
+                  placeholder="e.g. WIFI-1234-ABCD"
+                  className="h-12 w-full rounded-lg border border-input bg-background px-3 font-mono text-base tracking-wide outline-none placeholder:text-muted-foreground/70 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20"
+                  aria-invalid={Boolean(error)}
+                  aria-describedby={`${CODE_FIELD_ID}-${error ? "error" : "hint"}`}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  enterKeyHint="go"
+                  maxLength={100}
+                  readOnly={submitting}
                 />
-                Redeeming...
-              </>
-            ) : (
-              "Redeem Voucher"
-            )}
-          </Button>
-        </form>
+              </FormField>
+
+              {message ? (
+                <div
+                  className="flex items-start gap-2 rounded-lg border border-primary/30 bg-primary/10 p-3 text-sm"
+                  role="status"
+                >
+                  <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <p>{message}</p>
+                </div>
+              ) : null}
+
+              <Button
+                type="submit"
+                className="h-12 w-full text-base"
+                disabled={submitting}
+                aria-busy={submitting}
+              >
+                {submitting ? (
+                  <>
+                    <CubeLoader className="size-8" tone="onPrimary" strokeWidth={0.2} />
+                    Redeeming...
+                  </>
+                ) : (
+                  "Redeem Voucher"
+                )}
+              </Button>
+            </form>
+          ) : (
+            <CoinInsertion onSuccess={handleCoinSuccess} onError={setError} />
+          )}
+        </div>
       </div>
     </AppLayout>
   )
