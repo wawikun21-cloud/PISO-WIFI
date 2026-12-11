@@ -1,4 +1,5 @@
-import { useState } from "react"
+import { useState, useEffect, useRef } from "react"
+import { useSearchParams } from "react-router-dom"
 import { CircleCheck, Wifi, Coins } from "lucide-react"
 import { z } from "zod"
 import { Button } from "@/components/ui/button"
@@ -22,12 +23,22 @@ const redemptionSchema = z.object({
 const CODE_FIELD_ID = "voucher-code"
 
 export function CustomerPortalPage() {
-  const [code, setCode] = useState("")
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [code, setCode] = useState(() => searchParams.get("code") || "")
   const [error, setError] = useState("")
   const [message, setMessage] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [mode, setMode] = useState("voucher") // "voucher" or "coins"
   const { branding } = useAppearance()
+  const codeInitialized = useRef(false)
+
+  // Clear code from URL after reading it once
+  useEffect(() => {
+    if (!codeInitialized.current && searchParams.get("code")) {
+      codeInitialized.current = true
+      setSearchParams({}, { replace: true })
+    }
+  }, [searchParams, setSearchParams])
 
   const handleCodeChange = (event) => {
     setCode(event.target.value)
@@ -65,7 +76,9 @@ export function CustomerPortalPage() {
 
   const handleCoinSuccess = (result) => {
     if (result?.totalPesos) {
-      setMessage(`₱${result.totalPesos} paid. ${result.formattedDuration} of Wi-Fi added.`)
+      setMessage(
+        `₱${result.totalPesos} paid. ${result.formattedDuration} of Wi-Fi added.`
+      )
     }
     setMode("voucher")
   }
@@ -82,7 +95,11 @@ export function CustomerPortalPage() {
               aria-hidden="true"
             >
               {branding.logo ? (
-                <img className="size-full object-contain" src={branding.logo.url} alt="" />
+                <img
+                  className="size-full object-contain"
+                  src={branding.logo.url}
+                  alt=""
+                />
               ) : (
                 <Wifi className="size-7" />
               )}
@@ -148,7 +165,10 @@ export function CustomerPortalPage() {
                   className="flex items-start gap-2 rounded-lg border border-primary/30 bg-primary/10 p-3 text-sm"
                   role="status"
                 >
-                  <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <CircleCheck
+                    className="mt-0.5 size-4 shrink-0"
+                    aria-hidden="true"
+                  />
                   <p>{message}</p>
                 </div>
               ) : null}
@@ -161,7 +181,11 @@ export function CustomerPortalPage() {
               >
                 {submitting ? (
                   <>
-                    <CubeLoader className="size-8" tone="onPrimary" strokeWidth={0.2} />
+                    <CubeLoader
+                      className="size-8"
+                      tone="onPrimary"
+                      strokeWidth={0.2}
+                    />
                     Redeeming...
                   </>
                 ) : (

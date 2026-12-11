@@ -1,0 +1,1 @@
+import{O as e,f as t,j as n,k as r,t as i}from"./index-CT6GfRWu.js";var a=n(r(),1);function o(){let n=e(),r=i(e=>e.setUser);return(0,a.useEffect)(()=>{(async()=>{try{await t(`/api/auth/logout`,{method:`POST`})}finally{r(null),n(`/login`,{replace:!0})}})()},[n,r]),null}export{o as LogoutPage};

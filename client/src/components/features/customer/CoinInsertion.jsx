@@ -1,5 +1,13 @@
 import { useState, useEffect, useCallback, useRef } from "react"
-import { CircleCheck, CircleAlert, Loader2, RotateCcw, Coins, Info, Lock } from "lucide-react"
+import {
+  CircleCheck,
+  CircleAlert,
+  Loader2,
+  RotateCcw,
+  Coins,
+  Info,
+  Lock,
+} from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { coinSlotApi } from "@/lib/api.js"
 
@@ -40,8 +48,12 @@ export function CoinInsertion({ onSuccess }) {
   const handledResultRef = useRef(null)
 
   const formatDuration = (seconds) => {
-    const hrs = Math.floor(seconds / 3600).toString().padStart(2, "0")
-    const mins = Math.floor((seconds % 3600) / 60).toString().padStart(2, "0")
+    const hrs = Math.floor(seconds / 3600)
+      .toString()
+      .padStart(2, "0")
+    const mins = Math.floor((seconds % 3600) / 60)
+      .toString()
+      .padStart(2, "0")
     const secs = (seconds % 60).toString().padStart(2, "0")
     return `${hrs}:${mins}:${secs}`
   }
@@ -157,7 +169,7 @@ export function CoinInsertion({ onSuccess }) {
       setMessage(
         data.totalPesos
           ? `₱${data.totalPesos} paid. ${data.formattedDuration} of Wi-Fi added.`
-          : data.message || "Access granted!",
+          : data.message || "Access granted!"
       )
       stopPolling()
       if (countdownIntervalRef.current) {
@@ -264,21 +276,39 @@ export function CoinInsertion({ onSuccess }) {
         ) {
           // The 30 second timer finished the session for us: coins were saved.
           handledResultRef.current = result.sessionId
-          setMessage(`₱${result.totalPesos} paid. ${result.formattedDuration} of Wi-Fi added.`)
+          setMessage(
+            `₱${result.totalPesos} paid. ${result.formattedDuration} of Wi-Fi added.`
+          )
           if (onSuccess) onSuccess(result)
         }
         setPhase("idle")
       }
     }
-    lastLockStateRef.current = { isLocked: status.isLocked, isLockedByMe: status.isLockedByCurrentClient }
-  }, [status.isLocked, status.isLockedByCurrentClient, status.pulseCount, status.lockExpiresAt, status.lastResult, phase, startCountdown, startPolling, stopPolling, onSuccess])
+    lastLockStateRef.current = {
+      isLocked: status.isLocked,
+      isLockedByMe: status.isLockedByCurrentClient,
+    }
+  }, [
+    status.isLocked,
+    status.isLockedByCurrentClient,
+    status.pulseCount,
+    status.lockExpiresAt,
+    status.lastResult,
+    phase,
+    startCountdown,
+    startPolling,
+    stopPolling,
+    onSuccess,
+  ])
 
   // Detect new coins inserted
   useEffect(() => {
     if (status.isActive && status.pulseCount > lastPulseCountRef.current) {
       const newCoins = status.pulseCount - lastPulseCountRef.current
       lastPulseCountRef.current = status.pulseCount
-      setMessage(`Coin detected! +₱${newCoins} (total ₱${status.pulseCount}). Timer reset to 30s.`)
+      setMessage(
+        `Coin detected! +₱${newCoins} (total ₱${status.pulseCount}). Timer reset to 30s.`
+      )
       setPhase("inserting")
     }
   }, [status.pulseCount, status.isActive])
@@ -314,12 +344,12 @@ export function CoinInsertion({ onSuccess }) {
           {phase === "waiting"
             ? `Waiting for coins... Insert ₱1, ₱5, ₱10, or ₱20 coins. (${formatCountdown(countdown)}s remaining)`
             : phase === "inserting"
-            ? "Coins detected. Insert more or finalize to get access."
-            : phase === "finalizing"
-            ? "Finalizing session..."
-            : phase === "locked"
-            ? "Another user is inserting coins. Please wait."
-            : "Press 'Insert Coin' to enable the coin acceptor."}
+              ? "Coins detected. Insert more or finalize to get access."
+              : phase === "finalizing"
+                ? "Finalizing session..."
+                : phase === "locked"
+                  ? "Another user is inserting coins. Please wait."
+                  : "Press 'Insert Coin' to enable the coin acceptor."}
         </p>
       </header>
 
@@ -327,14 +357,17 @@ export function CoinInsertion({ onSuccess }) {
         className="space-y-1 rounded-lg border border-border bg-muted/30 p-3 text-sm"
         aria-busy={networkStatus.state === "checking"}
       >
-        <p role={networkStatus.state === "error" ? "alert" : "status"} className="font-medium">
+        <p
+          role={networkStatus.state === "error" ? "alert" : "status"}
+          className="font-medium"
+        >
           {networkStatus.state === "checking"
             ? "Checking network connection…"
             : networkStatus.state === "connected"
-            ? "Connected to PisoWiFi"
-            : networkStatus.state === "disconnected"
-            ? "Wi-Fi Disconnected"
-            : "Failed to check connection"}
+              ? "Connected to PisoWiFi"
+              : networkStatus.state === "disconnected"
+                ? "Wi-Fi Disconnected"
+                : "Failed to check connection"}
         </p>
         <p className="text-muted-foreground">
           Current IP: {networkStatus.clientIp || "Unknown"}
@@ -346,21 +379,27 @@ export function CoinInsertion({ onSuccess }) {
 
       {/* Session Status Card - Collapsible */}
       <div className="rounded-lg border border-border bg-muted/30 p-4">
-        <div className="flex items-center justify-between mb-3">
+        <div className="mb-3 flex items-center justify-between">
           <span className="font-medium">Session Status</span>
           <Button
             variant="ghost"
             size="icon"
             onClick={() => setShowSessionStatus(!showSessionStatus)}
-            aria-label={showSessionStatus ? "Hide session details" : "Show session details"}
+            aria-label={
+              showSessionStatus
+                ? "Hide session details"
+                : "Show session details"
+            }
             aria-expanded={showSessionStatus}
           >
-            <Info className={`size-4 transition-transform ${showSessionStatus ? "rotate-180" : ""}`} />
+            <Info
+              className={`size-4 transition-transform ${showSessionStatus ? "rotate-180" : ""}`}
+            />
           </Button>
         </div>
 
         {showSessionStatus && (
-          <div className="space-y-3 animate-slide-down">
+          <div className="animate-slide-down space-y-3">
             <div className="flex items-center justify-between">
               <span className="font-medium">Session State</span>
               <span
@@ -372,14 +411,18 @@ export function CoinInsertion({ onSuccess }) {
                     : "bg-gray-100 text-gray-800"
                 }`}
               >
-                {status.isActive
-                  ? status.accepting
-                    ? <>
-                        <span className="h-1.5 w-1.5 rounded-full bg-green-500 animate-pulse" />
-                        Accepting Coins
-                      </>
-                    : "Waiting for Coins"
-                  : "Idle"}
+                {status.isActive ? (
+                  status.accepting ? (
+                    <>
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-green-500" />
+                      Accepting Coins
+                    </>
+                  ) : (
+                    "Waiting for Coins"
+                  )
+                ) : (
+                  "Idle"
+                )}
               </span>
             </div>
 
@@ -405,20 +448,26 @@ export function CoinInsertion({ onSuccess }) {
                         <div
                           key={value}
                           className={`flex flex-col items-center gap-1 rounded-lg border p-3 ${
-                            count > 0 ? "border-primary/50 bg-primary/5" : "border-border bg-card"
+                            count > 0
+                              ? "border-primary/50 bg-primary/5"
+                              : "border-border bg-card"
                           }`}
                         >
-                          <span className="font-medium text-lg">₱{value}</span>
+                          <span className="text-lg font-medium">₱{value}</span>
                           <span
                             className={`text-2xl font-bold ${
-                              count > 0 ? "text-primary" : "text-muted-foreground"
+                              count > 0
+                                ? "text-primary"
+                                : "text-muted-foreground"
                             }`}
                           >
                             ×{count}
                           </span>
                           {count > 0 && (
                             <span className="text-xs text-muted-foreground">
-                              {formatDuration((status.rates?.[value] ?? 0) * count)}
+                              {formatDuration(
+                                (status.rates?.[value] ?? 0) * count
+                              )}
                             </span>
                           )}
                         </div>
@@ -429,7 +478,9 @@ export function CoinInsertion({ onSuccess }) {
 
                 <div className="flex items-center justify-between rounded-lg border border-primary/30 bg-primary/10 p-3">
                   <span className="font-medium">Total Access Time</span>
-                  <span className="text-xl font-bold text-primary font-mono">{status.formattedDuration}</span>
+                  <span className="font-mono text-xl font-bold text-primary">
+                    {status.formattedDuration}
+                  </span>
                 </div>
               </>
             )}
@@ -445,7 +496,9 @@ export function CoinInsertion({ onSuccess }) {
           </div>
           <div className="rounded-lg border border-border bg-card p-3 text-center">
             <p className="text-xs text-muted-foreground">Wi-Fi time</p>
-            <p className="font-mono text-2xl font-bold">{status.formattedDuration}</p>
+            <p className="font-mono text-2xl font-bold">
+              {status.formattedDuration}
+            </p>
           </div>
         </div>
       ) : null}
@@ -495,7 +548,9 @@ export function CoinInsertion({ onSuccess }) {
           <>
             <Button
               className={`h-12 w-full text-base ${
-                countdown <= 5 && countdown > 0 ? "bg-destructive hover:bg-destructive/90" : ""
+                countdown <= 5 && countdown > 0
+                  ? "bg-destructive hover:bg-destructive/90"
+                  : ""
               }`}
               onClick={handleFinalize}
               disabled={submitting || status.pulseCount === 0}
@@ -534,13 +589,14 @@ export function CoinInsertion({ onSuccess }) {
             Finalizing...
           </Button>
         ) : phase === "locked" ? (
-          <div className="space-y-3 p-4 rounded-lg border border-yellow-200 bg-yellow-50">
+          <div className="space-y-3 rounded-lg border border-yellow-200 bg-yellow-50 p-4">
             <div className="flex items-center gap-2 text-yellow-800">
               <Lock className="size-5" />
               <span className="font-medium">Session Locked</span>
             </div>
             <p className="text-sm text-yellow-700">
-              Another user is currently inserting coins. Please wait {status.timeRemaining}s or try again later.
+              Another user is currently inserting coins. Please wait{" "}
+              {status.timeRemaining}s or try again later.
             </p>
             <Button
               variant="outline"

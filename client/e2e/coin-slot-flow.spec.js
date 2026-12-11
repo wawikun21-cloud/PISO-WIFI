@@ -2,10 +2,19 @@ import { test, expect } from "@playwright/test"
 
 // Fake coin slot server so the flow can be tested without hardware.
 async function mockCoinSlot(page) {
-  const state = { active: false, pesos: 0, finalized: false, sessionId: "session_1" }
+  const state = {
+    active: false,
+    pesos: 0,
+    finalized: false,
+    sessionId: "session_1",
+  }
   const rates = { 1: 600, 5: 3600, 10: 7200, 20: 18000 }
   const json = (route, body, status = 200) =>
-    route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) })
+    route.fulfill({
+      status,
+      contentType: "application/json",
+      body: JSON.stringify(body),
+    })
 
   const statusBody = () => ({
     success: true,
@@ -18,7 +27,9 @@ async function mockCoinSlot(page) {
     totalDuration: (state.pesos / 5) * 3600,
     formattedDuration: state.pesos ? "01:00:00" : "00:00:00",
     sessionId: state.active ? state.sessionId : null,
-    lockExpiresAt: state.active ? new Date(Date.now() + 30000).toISOString() : null,
+    lockExpiresAt: state.active
+      ? new Date(Date.now() + 30000).toISOString()
+      : null,
     timeRemaining: state.active ? 30 : 0,
     isLocked: state.active,
     isLockedByCurrentClient: state.active,
@@ -26,9 +37,16 @@ async function mockCoinSlot(page) {
   })
 
   await page.route("**/api/coin-slot/check-ip", (route) =>
-    json(route, { success: true, allowed: true, clientIp: "10.0.0.50", message: "ok" }),
+    json(route, {
+      success: true,
+      allowed: true,
+      clientIp: "10.0.0.50",
+      message: "ok",
+    })
   )
-  await page.route("**/api/coin-slot/status", (route) => json(route, statusBody()))
+  await page.route("**/api/coin-slot/status", (route) =>
+    json(route, statusBody())
+  )
   await page.route("**/api/coin-slot/start", (route) => {
     state.active = true
     json(route, {
@@ -65,7 +83,9 @@ test("Insert Coin turns into DONE PAYING and stays there", async ({ page }) => {
   await page.waitForTimeout(2500)
   await expect(done).toBeVisible()
   await expect(done).toBeDisabled()
-  await expect(page.getByText("Insert a coin and DONE PAYING will turn on.")).toBeVisible()
+  await expect(
+    page.getByText("Insert a coin and DONE PAYING will turn on.")
+  ).toBeVisible()
 
   // The acceptor reports a ₱5 coin.
   state.pesos = 5
@@ -76,5 +96,7 @@ test("Insert Coin turns into DONE PAYING and stays there", async ({ page }) => {
 
   await done.click()
   await expect.poll(() => state.finalized).toBe(true)
-  await expect(page.getByText("₱5 paid. 01:00:00 of Wi-Fi added.")).toBeVisible()
+  await expect(
+    page.getByText("₱5 paid. 01:00:00 of Wi-Fi added.")
+  ).toBeVisible()
 })

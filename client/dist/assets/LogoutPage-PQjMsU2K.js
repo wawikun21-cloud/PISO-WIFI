@@ -1,1 +1,0 @@
-import{D as e,O as t,f as n,k as r,t as i}from"./index-CqSTU_HB.js";var a=r(t(),1);function o(){let t=e(),r=i(e=>e.setUser);return(0,a.useEffect)(()=>{(async()=>{try{await n(`/api/auth/logout`,{method:`POST`})}finally{r(null),t(`/login`,{replace:!0})}})()},[t,r]),null}export{o as LogoutPage};

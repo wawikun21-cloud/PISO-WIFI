@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { AppLayout } from "@/components/features/shared/AppLayout.jsx"
 import { Button } from "@/components/ui/button"
 import { apiRequest, resolveApiUrl } from "@/lib/api.js"
+import { CouponCodeDisplay } from "./CouponCodeDisplay.jsx"
 
 export function AdminDashboardPage() {
   const [batches, setBatches] = useState([])
@@ -20,6 +21,7 @@ export function AdminDashboardPage() {
   const [loading, setLoading] = useState(false)
   const [selectedBatchId, setSelectedBatchId] = useState(null)
   const [coupons, setCoupons] = useState([])
+  const [generatedCodes, setGeneratedCodes] = useState([])
 
   const loadBatches = async (page = pagination.page) => {
     setLoading(true)
@@ -72,8 +74,9 @@ export function AdminDashboardPage() {
           durationSeconds: Number(form.durationSeconds),
         },
       })
+      setGeneratedCodes(data.coupons)
       setMessage(
-        `Generated ${data.coupons.length} coupons. Copy them now; plaintext codes are not stored.`
+        `Generated ${data.coupons.length} coupons. Click "Show Codes" to view and copy them.`
       )
       setForm((current) => ({ ...current, batchName: "" }))
       await loadBatches(1)
@@ -183,6 +186,13 @@ export function AdminDashboardPage() {
           {message}
         </p>
       ) : null}
+
+      {generatedCodes.length > 0 && (
+        <CouponCodeDisplay
+          codes={generatedCodes}
+          onClear={() => setGeneratedCodes([])}
+        />
+      )}
 
       <section className="mt-6 overflow-x-auto rounded-lg border border-border">
         <table className="w-full text-left">
