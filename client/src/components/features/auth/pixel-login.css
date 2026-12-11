@@ -1,0 +1,53 @@
+/* Pixel-art treatment for the login screen only. Colours come from the app's
+   existing theme tokens, so light/dark mode and admin appearance still apply. */
+@import "@fontsource-variable/pixelify-sans";
+
+.pixel-font {
+  font-family: "Pixelify Sans Variable", "Inter Variable", sans-serif;
+}
+
+/* Two-layer frame: the outer layer is the border colour, the inner layer is
+   the card face, both with the same stepped corners (one "pixel" = 4px). */
+.pixel-frame,
+.pixel-frame-face {
+  --px: 4px;
+  clip-path: polygon(
+    0 calc(var(--px) * 2),
+    var(--px) calc(var(--px) * 2),
+    var(--px) var(--px),
+    calc(var(--px) * 2) var(--px),
+    calc(var(--px) * 2) 0,
+    calc(100% - var(--px) * 2) 0,
+    calc(100% - var(--px) * 2) var(--px),
+    calc(100% - var(--px)) var(--px),
+    calc(100% - var(--px)) calc(var(--px) * 2),
+    100% calc(var(--px) * 2),
+    100% calc(100% - var(--px) * 2),
+    calc(100% - var(--px)) calc(100% - var(--px) * 2),
+    calc(100% - var(--px)) calc(100% - var(--px)),
+    calc(100% - var(--px) * 2) calc(100% - var(--px)),
+    calc(100% - var(--px) * 2) 100%,
+    calc(var(--px) * 2) 100%,
+    calc(var(--px) * 2) calc(100% - var(--px)),
+    var(--px) calc(100% - var(--px)),
+    var(--px) calc(100% - var(--px) * 2),
+    0 calc(100% - var(--px) * 2)
+  );
+}
+
+.pixel-frame {
+  background: var(--foreground);
+  padding: var(--px);
+}
+
+.pixel-sprite {
+  image-rendering: pixelated;
+  width: clamp(8.5rem, 38vw, 11rem);
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pixel-press {
+    transition: none;
+  }
+}

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react"
 import { useSearchParams } from "react-router-dom"
-import { CircleCheck, Wifi, Coins } from "lucide-react"
+import { CircleCheck, Wifi, Coins, Camera } from "lucide-react"
 import { z } from "zod"
 import { Button } from "@/components/ui/button"
 import { AppLayout } from "@/components/features/shared/AppLayout.jsx"
@@ -10,6 +10,7 @@ import { CubeLoader } from "@/components/features/loading/CubeLoader.jsx"
 import { FormField } from "@/components/features/shared/FormField.jsx"
 import { apiRequest } from "@/lib/api.js"
 import { CoinInsertion } from "./CoinInsertion.jsx"
+import { QRScanner } from "./QRScanner.jsx"
 
 const redemptionSchema = z.object({
   code: z
@@ -29,6 +30,7 @@ export function CustomerPortalPage() {
   const [message, setMessage] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [mode, setMode] = useState("voucher") // "voucher" or "coins"
+  const [showScanner, setShowScanner] = useState(false)
   const { branding } = useAppearance()
   const codeInitialized = useRef(false)
 
@@ -39,6 +41,12 @@ export function CustomerPortalPage() {
       setSearchParams({}, { replace: true })
     }
   }, [searchParams, setSearchParams])
+
+  const handleScannedCode = (scannedCode) => {
+    setCode(scannedCode)
+    setShowScanner(false)
+    setMessage("")
+  }
 
   const handleCodeChange = (event) => {
     setCode(event.target.value)
@@ -142,22 +150,34 @@ export function CustomerPortalPage() {
                 hint="Letters, numbers, and hyphens only."
                 error={error}
               >
-                <input
-                  id={CODE_FIELD_ID}
-                  name="code"
-                  value={code}
-                  onChange={handleCodeChange}
-                  placeholder="e.g. WIFI-1234-ABCD"
-                  className="h-12 w-full rounded-lg border border-input bg-background px-3 font-mono text-base tracking-wide outline-none placeholder:text-muted-foreground/70 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20"
-                  aria-invalid={Boolean(error)}
-                  aria-describedby={`${CODE_FIELD_ID}-${error ? "error" : "hint"}`}
-                  autoComplete="off"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  enterKeyHint="go"
-                  maxLength={100}
-                  readOnly={submitting}
-                />
+                <div className="flex gap-2">
+                  <input
+                    id={CODE_FIELD_ID}
+                    name="code"
+                    value={code}
+                    onChange={handleCodeChange}
+                    placeholder="e.g. WIFI-1234-ABCD"
+                    className="h-12 flex-1 rounded-lg border border-input bg-background px-3 font-mono text-base tracking-wide outline-none placeholder:text-muted-foreground/70 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20"
+                    aria-invalid={Boolean(error)}
+                    aria-describedby={`${CODE_FIELD_ID}-${error ? "error" : "hint"}`}
+                    autoComplete="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    enterKeyHint="go"
+                    maxLength={100}
+                    readOnly={submitting}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-12 shrink-0 px-4"
+                    onClick={() => setShowScanner(true)}
+                    disabled={submitting}
+                    aria-label="Scan QR code"
+                  >
+                    <Camera className="size-4" />
+                  </Button>
+                </div>
               </FormField>
 
               {message ? (
@@ -198,6 +218,27 @@ export function CustomerPortalPage() {
           )}
         </div>
       </div>
+
+      {/* QR Scanner Modal */}
+      {showScanner && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setShowScanner(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="scanner-title"
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-card p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <QRScanner
+              onScan={handleScannedCode}
+              onClose={() => setShowScanner(false)}
+            />
+          </div>
+        </div>
+      )}
     </AppLayout>
   )
 }

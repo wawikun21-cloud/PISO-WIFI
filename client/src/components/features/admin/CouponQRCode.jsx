@@ -1,43 +1,47 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import QRCode from "qrcode"
+import { buildCouponUrl } from "./couponFormat.js"
 
-export function CouponQRCode({ couponCode, size = 128, className = "" }) {
-  const [dataUrl, setDataUrl] = useState("")
-  const [error, setError] = useState(null)
-  const canvasRef = useRef(null)
-  const generatedRef = useRef(false)
+// Draws the QR code for a coupon. It is rendered at twice the shown size so it
+// stays sharp on high-density screens and when downloaded.
+export function CouponQRCode({
+  couponCode,
+  size = 128,
+  className = "",
+  onReady,
+}) {
+  const [state, setState] = useState({ code: null, dataUrl: "", error: null })
 
   useEffect(() => {
-    if (generatedRef.current) return
-
-    const generateQR = async () => {
-      try {
-        const url = `${window.location.origin}/?code=${encodeURIComponent(couponCode)}`
-        const result = await QRCode.toDataURL(url, {
-          width: size,
-          margin: 2,
-          color: {
-            dark: "#000000",
-            light: "#ffffff",
-          },
-          errorCorrectionLevel: "M",
-        })
-        setDataUrl(result)
-        generatedRef.current = true
-      } catch (err) {
-        setError(err.message)
-        console.error("QR code generation failed:", err)
-      }
+    let cancelled = false
+    QRCode.toDataURL(buildCouponUrl(couponCode), {
+      width: size * 2,
+      margin: 1,
+      color: { dark: "#000000", light: "#ffffff" },
+      errorCorrectionLevel: "M",
+    })
+      .then((dataUrl) => {
+        if (cancelled) return
+        setState({ code: couponCode, dataUrl, error: null })
+        onReady?.(dataUrl)
+      })
+      .catch((error) => {
+        if (cancelled) return
+        console.error("QR code generation failed:", error)
+        setState({ code: couponCode, dataUrl: "", error: error.message })
+      })
+    return () => {
+      cancelled = true
     }
+  }, [couponCode, size, onReady])
 
-    generateQR()
-  }, [couponCode, size])
+  const style = { width: size, height: size }
 
-  if (error) {
+  if (state.code === couponCode && state.error) {
     return (
       <div
         className={`flex items-center justify-center rounded-lg border border-destructive/30 bg-destructive/10 ${className}`}
-        style={{ width: size, height: size }}
+        style={style}
         role="alert"
       >
         <span className="p-2 text-center text-xs text-destructive">
@@ -47,25 +51,22 @@ export function CouponQRCode({ couponCode, size = 128, className = "" }) {
     )
   }
 
-  if (!dataUrl) {
+  if (state.code !== couponCode || !state.dataUrl) {
     return (
       <div
         className={`flex animate-pulse items-center justify-center rounded-lg border border-border bg-muted/30 ${className}`}
-        style={{ width: size, height: size }}
+        style={style}
         aria-busy="true"
-      >
-        <span className="text-xs text-muted-foreground">Generating QR…</span>
-      </div>
+      />
     )
   }
 
   return (
     <img
-      ref={canvasRef}
-      src={dataUrl}
-      alt={`QR code for coupon ${couponCode}`}
+      src={state.dataUrl}
+      alt="QR code for this coupon"
       className={`rounded-lg border border-border bg-white ${className}`}
-      style={{ width: size, height: size }}
+      style={style}
       decoding="async"
     />
   )

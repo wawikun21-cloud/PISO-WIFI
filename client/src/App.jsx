@@ -5,6 +5,7 @@ import { AppearanceProvider } from "@/components/features/appearance/AppearanceP
 import { LoadingScreen } from "@/components/features/loading/LoadingScreen.jsx"
 import { NotFoundPage } from "@/components/features/shared/NotFoundPage.jsx"
 import { ProtectedRoute } from "@/components/features/auth/ProtectedRoute.jsx"
+import { NavigationProvider } from "@/components/features/shared/NavigationContext.jsx"
 
 // Admin and auth pages are downloaded only when visited. While a page is
 // downloading, <Suspense> shows the loading animation below.
@@ -32,34 +33,36 @@ const LogoutPage = lazy(() =>
 export default function App() {
   return (
     <BrowserRouter>
-      <AppearanceProvider>
-        <Suspense fallback={<LoadingScreen label="Loading page..." />}>
-          <Routes>
-            <Route path="/" element={<CustomerPortalPage />} />
-            <Route path="/customer" element={<CustomerPortalPage />} />
-            <Route
-              path="/admin"
-              element={
-                <ProtectedRoute admin>
-                  <AdminDashboardPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/admin/appearance"
-              element={
-                <ProtectedRoute admin>
-                  <AdminAppearancePage />
-                </ProtectedRoute>
-              }
-            />
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/logout" element={<LogoutPage />} />
-            <Route path="/home" element={<Navigate to="/" replace />} />
-            <Route path="*" element={<NotFoundPage />} />
-          </Routes>
-        </Suspense>
-      </AppearanceProvider>
+      <NavigationProvider>
+        <AppearanceProvider>
+          <Suspense fallback={<LoadingScreen label="Loading page..." />}>
+            <Routes>
+              <Route path="/" element={<CustomerPortalPage />} />
+              <Route path="/customer" element={<CustomerPortalPage />} />
+              <Route
+                path="/admin"
+                element={
+                  <ProtectedRoute admin>
+                    <AdminDashboardPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/appearance"
+                element={
+                  <ProtectedRoute admin>
+                    <AdminAppearancePage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/logout" element={<LogoutPage />} />
+              <Route path="/home" element={<Navigate to="/" replace />} />
+              <Route path="*" element={<NotFoundPage />} />
+            </Routes>
+          </Suspense>
+        </AppearanceProvider>
+      </NavigationProvider>
     </BrowserRouter>
   )
 }

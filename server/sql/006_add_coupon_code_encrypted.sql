@@ -1,0 +1,2 @@
+ALTER TABLE coupons
+  ADD COLUMN code_encrypted VARCHAR(255) CHARACTER SET ascii DEFAULT NULL AFTER code_hash;

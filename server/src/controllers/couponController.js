@@ -3,6 +3,8 @@ const pool = require("../config/database")
 const {
   generateCouponCode,
   hashCouponCode,
+  encryptCouponCode,
+  decryptCouponCode,
 } = require("../utils/coupon")
 const {
   getClientMac,
@@ -60,6 +62,23 @@ function parseRedeemBy(input) {
     return { error: "The expiration date must be in the future." }
   }
   return { value: toSqlDate(date) }
+}
+
+function parseDurationSeconds(input) {
+  const seconds = Number(input)
+  if (
+    typeof input === "boolean" ||
+    input === null ||
+    input === "" ||
+    !Number.isInteger(seconds) ||
+    seconds < MIN_DURATION_SECONDS ||
+    seconds > MAX_DURATION_SECONDS
+  ) {
+    return {
+      error: "Duration must be between 00:00:01:00 and 30:00:00:00 (DD:HH:MM:SS).",
+    }
+  }
+  return { value: seconds }
 }
 
 async function generateCouponBatch(req, res) {
@@ -125,12 +144,13 @@ async function generateCouponBatch(req, res) {
     const values = coupons.map((coupon) => [
       batchId,
       coupon.codeHash,
+      encryptCouponCode(coupon.code),
       durationSeconds,
       redeemBy.value,
     ])
     await connection.query(
       `INSERT INTO coupons
-       (batch_id, code_hash, duration_seconds, redeem_by)
+       (batch_id, code_hash, code_encrypted, duration_seconds, redeem_by)
        VALUES ?`,
       [values]
     )
@@ -360,7 +380,11 @@ async function listCouponBatches(req, res) {
               COALESCE(SUM(c.status = 'redeemed'), 0) AS redeemed_count,
               COALESCE(SUM(c.status = 'expired'), 0) AS expired_count,
               COALESCE(SUM(c.status = 'revoked'), 0) AS revoked_count,
-              COUNT(c.id) AS total_coupons
+              COUNT(c.id) AS total_coupons,
+              (SELECT t.code_encrypted FROM coupons t
+                WHERE t.batch_id = b.id AND t.status = 'unused'
+                  AND t.code_encrypted IS NOT NULL
+                ORDER BY t.id ASC LIMIT 1) AS thumbnail_encrypted
        FROM coupon_batches b
        LEFT JOIN coupons c ON c.batch_id = b.id
        GROUP BY b.id
@@ -377,6 +401,7 @@ async function listCouponBatches(req, res) {
       redeemBy: toIsoDate(row.redeem_by),
       createdBy: row.created_by,
       createdAt: toIsoDate(row.created_at),
+      thumbnailCode: decryptCouponCode(row.thumbnail_encrypted),
       totalCoupons: Number(row.total_coupons || 0),
       statusCounts: {
         unused: Number(row.unused_count || 0),
@@ -515,7 +540,7 @@ async function listBatchCoupons(req, res) {
     const total = Number(countRows[0].total || 0)
     const [rows] = await pool.execute(
       `SELECT id, batch_id, status, duration_seconds, redeem_by,
-              redeemed_at, created_at
+              redeemed_at, created_at, code_encrypted
        FROM coupons
        ${whereClause}
        ORDER BY id ASC
@@ -526,6 +551,9 @@ async function listBatchCoupons(req, res) {
       id: row.id,
       batchId: row.batch_id,
       status: row.status,
+      // Only a coupon that can still be redeemed exposes its code, so the
+      // card can draw a QR code. Used and revoked coupons never do.
+      code: row.status === "unused" ? decryptCouponCode(row.code_encrypted) : null,
       durationSeconds: row.duration_seconds,
       redeemBy: toIsoDate(row.redeem_by),
       redeemedAt: toIsoDate(row.redeemed_at),
@@ -684,11 +712,18 @@ async function updateCouponBatch(req, res) {
   const body = req.body || {}
   const hasName = body.batchName !== undefined
   const hasExpiry = body.redeemBy !== undefined
-  if (!hasName && !hasExpiry) {
+  const hasDuration = body.durationSeconds !== undefined
+  if (!hasName && !hasExpiry && !hasDuration) {
     return res.status(400).json({
       success: false,
-      message: "Provide a batch name or expiration date to update.",
+      message: "Provide a batch name, duration or expiration date to update.",
     })
+  }
+  const duration = hasDuration
+    ? parseDurationSeconds(body.durationSeconds)
+    : { value: null }
+  if (duration.error) {
+    return res.status(400).json({ success: false, message: duration.error })
   }
   if (
     hasName &&
@@ -725,6 +760,16 @@ async function updateCouponBatch(req, res) {
       await connection.execute(
         "UPDATE coupon_batches SET batch_name = ? WHERE id = ?",
         [body.batchName.trim(), batchId],
+      )
+    }
+    if (hasDuration) {
+      await connection.execute(
+        "UPDATE coupon_batches SET duration_seconds = ? WHERE id = ?",
+        [duration.value, batchId],
+      )
+      await connection.execute(
+        "UPDATE coupons SET duration_seconds = ? WHERE batch_id = ? AND status = 'unused'",
+        [duration.value, batchId],
       )
     }
     if (hasExpiry) {
@@ -808,6 +853,153 @@ async function deleteCouponBatch(req, res) {
   }
 }
 
+// Edits one coupon that has not been redeemed. Only the duration and the
+// redeem-by date can change. Giving an expired coupon a future redeem-by date
+// makes it usable again.
+async function updateCoupon(req, res) {
+  const couponId = parsePositiveInteger(req.params.couponId)
+  if (!couponId) {
+    return res.status(400).json({
+      success: false,
+      message: "A valid coupon ID is required.",
+    })
+  }
+  const body = req.body || {}
+  const hasDuration = body.durationSeconds !== undefined
+  const hasExpiry = body.redeemBy !== undefined
+  if (!hasDuration && !hasExpiry) {
+    return res.status(400).json({
+      success: false,
+      message: "Provide a duration or expiration date to update.",
+    })
+  }
+  const duration = hasDuration
+    ? parseDurationSeconds(body.durationSeconds)
+    : { value: null }
+  if (duration.error) {
+    return res.status(400).json({ success: false, message: duration.error })
+  }
+  const redeemBy = hasExpiry ? parseRedeemBy(body.redeemBy) : { value: null }
+  if (redeemBy.error) {
+    return res.status(400).json({ success: false, message: redeemBy.error })
+  }
+
+  let connection
+  try {
+    connection = await pool.getConnection()
+    await connection.beginTransaction()
+    const [rows] = await connection.execute(
+      "SELECT id, status FROM coupons WHERE id = ? FOR UPDATE",
+      [couponId],
+    )
+    if (rows.length !== 1) {
+      await connection.rollback()
+      return res.status(404).json({
+        success: false,
+        message: "Coupon not found.",
+      })
+    }
+    const { status } = rows[0]
+    if (status !== "unused" && status !== "expired") {
+      await connection.rollback()
+      return res.status(409).json({
+        success: false,
+        message: `Coupon cannot be edited because it is ${status}.`,
+        status,
+      })
+    }
+    if (hasDuration) {
+      await connection.execute(
+        "UPDATE coupons SET duration_seconds = ? WHERE id = ?",
+        [duration.value, couponId],
+      )
+    }
+    if (hasExpiry) {
+      await connection.execute(
+        "UPDATE coupons SET redeem_by = ? WHERE id = ?",
+        [redeemBy.value, couponId],
+      )
+    }
+    // An expired coupon is only worth editing to bring it back. A new date in
+    // the future, or no date at all, makes it unused again.
+    if (status === "expired" && hasExpiry) {
+      await connection.execute(
+        "UPDATE coupons SET status = 'unused' WHERE id = ? AND status = 'expired'",
+        [couponId],
+      )
+    }
+    await connection.commit()
+    return res.status(200).json({
+      success: true,
+      message: "Coupon updated successfully.",
+    })
+  } catch (error) {
+    if (connection) await connection.rollback()
+    console.error("Updating coupon failed:", error.message)
+    return res.status(500).json({
+      success: false,
+      message: "Unable to update coupon.",
+    })
+  } finally {
+    if (connection) connection.release()
+  }
+}
+
+// Deletes one coupon. A redeemed coupon is kept because a Wi-Fi session
+// points to it; revoke or delete the unused ones instead.
+async function deleteCoupon(req, res) {
+  const couponId = parsePositiveInteger(req.params.couponId)
+  if (!couponId) {
+    return res.status(400).json({
+      success: false,
+      message: "A valid coupon ID is required.",
+    })
+  }
+  let connection
+  try {
+    connection = await pool.getConnection()
+    await connection.beginTransaction()
+    const [rows] = await connection.execute(
+      "SELECT id, batch_id, status FROM coupons WHERE id = ? FOR UPDATE",
+      [couponId],
+    )
+    if (rows.length !== 1) {
+      await connection.rollback()
+      return res.status(404).json({
+        success: false,
+        message: "Coupon not found.",
+      })
+    }
+    if (rows[0].status === "redeemed") {
+      await connection.rollback()
+      return res.status(409).json({
+        success: false,
+        message: "A redeemed coupon cannot be deleted.",
+        status: "redeemed",
+      })
+    }
+    await connection.execute("DELETE FROM coupons WHERE id = ?", [couponId])
+    await connection.execute(
+      "UPDATE coupon_batches SET quantity = GREATEST(quantity - 1, 0) WHERE id = ?",
+      [rows[0].batch_id],
+    )
+    await connection.commit()
+    return res.status(200).json({
+      success: true,
+      message: "Coupon deleted successfully.",
+    })
+  } catch (error) {
+    if (connection) await connection.rollback()
+    console.error("Deleting coupon failed:", error.message)
+    return res.status(500).json({
+      success: false,
+      message: "Unable to delete coupon.",
+    })
+  } finally {
+    if (connection) connection.release()
+  }
+}
+
 module.exports = {
   generateCouponBatch,
   redeemCoupon,
@@ -818,4 +1010,6 @@ module.exports = {
   exportBatchCoupons,
   updateCouponBatch,
   deleteCouponBatch,
+  updateCoupon,
+  deleteCoupon,
 }

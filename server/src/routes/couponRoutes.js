@@ -10,6 +10,8 @@ const {
   exportBatchCoupons,
   updateCouponBatch,
   deleteCouponBatch,
+  updateCoupon,
+  deleteCoupon,
 } = require("../controllers/couponController")
 const {
   requireAdmin,
@@ -55,6 +57,8 @@ router.patch(
   requireAdmin,
   revokeCoupon,
 )
+router.patch("/:couponId", requireSameOrigin, requireAdmin, updateCoupon)
+router.delete("/:couponId", requireSameOrigin, requireAdmin, deleteCoupon)
 router.post("/redeem", redeemRateLimiter, redeemCoupon)
 
 module.exports = router

@@ -1,140 +1,91 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { AppLayout } from "@/components/features/shared/AppLayout.jsx"
 import { Button } from "@/components/ui/button"
-import { apiRequest, resolveApiUrl } from "@/lib/api.js"
-import { CouponCodeDisplay } from "./CouponCodeDisplay.jsx"
+import { BatchCard } from "./BatchCard.jsx"
+import { ConfirmDialog } from "./ConfirmDialog.jsx"
+import { CouponCard } from "./CouponCard.jsx"
+import { CouponEditDialog } from "./CouponEditDialog.jsx"
+import { DurationInput } from "./DurationInput.jsx"
+import { Pagination } from "./Pagination.jsx"
+import { QrPreviewDialog } from "./QrPreviewDialog.jsx"
+import { durationError } from "./couponFormat.js"
+import { useCouponAdmin } from "./useCouponAdmin.js"
+
+const STATUS_FILTERS = [
+  ["", "All"],
+  ["unused", "Unused"],
+  ["redeemed", "Redeemed"],
+  ["expired", "Expired"],
+  ["revoked", "Revoked"],
+]
+
+function EmptyState({ children }) {
+  return (
+    <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+      {children}
+    </p>
+  )
+}
 
 export function AdminDashboardPage() {
-  const [batches, setBatches] = useState([])
-  const [pagination, setPagination] = useState({
-    page: 1,
-    limit: 10,
-    total: 0,
-    totalPages: 1,
-  })
+  const admin = useCouponAdmin()
   const [form, setForm] = useState({
     batchName: "",
     quantity: 10,
     durationSeconds: 3600,
   })
-  const [message, setMessage] = useState("")
-  const [loading, setLoading] = useState(false)
-  const [selectedBatchId, setSelectedBatchId] = useState(null)
-  const [coupons, setCoupons] = useState([])
-  const [generatedCodes, setGeneratedCodes] = useState([])
+  const [generating, setGenerating] = useState(false)
+  // Which dialog is open: { type: "editCoupon" | "editBatch" | ..., item }
+  const [dialog, setDialog] = useState(null)
+  const closeDialog = () => setDialog(null)
 
-  const loadBatches = async (page = pagination.page) => {
-    setLoading(true)
-    try {
-      const data = await apiRequest(
-        `/api/coupons/batches?page=${page}&limit=${pagination.limit}`
-      )
-      setBatches(data.batches)
-      setPagination(data.pagination)
-    } catch (error) {
-      setMessage(error.message)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    let active = true
-    apiRequest("/api/coupons/batches?page=1&limit=10")
-      .then((data) => {
-        if (active) {
-          setBatches(data.batches)
-          setPagination(data.pagination)
-        }
-      })
-      .catch((error) => {
-        if (active) {
-          setMessage(error.message)
-        }
-      })
-    return () => {
-      active = false
-    }
-  }, [])
+  const selectedBatch = admin.batches.find(
+    (batch) => batch.id === admin.selectedBatchId
+  )
+  const formDurationError = durationError(form.durationSeconds)
 
   const handleGenerate = async (event) => {
     event.preventDefault()
     if (!form.batchName.trim()) {
-      setMessage("A batch name is required.")
+      admin.notify("A batch name is required.", "error")
       return
     }
-    setLoading(true)
-    setMessage("")
+    if (formDurationError) {
+      admin.notify(formDurationError, "error")
+      return
+    }
+    setGenerating(true)
     try {
-      const data = await apiRequest("/api/coupons/batches", {
-        method: "POST",
-        body: {
-          batchName: form.batchName,
-          quantity: Number(form.quantity),
-          durationSeconds: Number(form.durationSeconds),
-        },
+      await admin.generateBatch({
+        batchName: form.batchName.trim(),
+        quantity: Number(form.quantity),
+        durationSeconds: form.durationSeconds,
       })
-      setGeneratedCodes(data.coupons)
-      setMessage(
-        `Generated ${data.coupons.length} coupons. Click "Show Codes" to view and copy them.`
-      )
       setForm((current) => ({ ...current, batchName: "" }))
-      await loadBatches(1)
     } catch (error) {
-      setMessage(error.message)
+      admin.fail(error)
     } finally {
-      setLoading(false)
+      setGenerating(false)
     }
   }
 
-  const exportBatch = (batchId) => {
-    window.location.assign(
-      resolveApiUrl(`/api/coupons/batches/${batchId}/export`)
-    )
-  }
-
-  const loadCoupons = async (batchId) => {
-    setSelectedBatchId(batchId)
-    try {
-      const data = await apiRequest(
-        `/api/coupons/batches/${batchId}/coupons?page=1&limit=20`
-      )
-      setCoupons(data.coupons)
-    } catch (error) {
-      setMessage(error.message)
-    }
-  }
-
-  const revokeCoupon = async (couponId) => {
-    if (!window.confirm("Revoke this unused coupon?")) {
-      return
-    }
-    try {
-      await apiRequest(`/api/coupons/${couponId}/revoke`, {
-        method: "PATCH",
-      })
-      setCoupons((current) =>
-        current.map((coupon) =>
-          coupon.id === couponId ? { ...coupon, status: "revoked" } : coupon
-        )
-      )
-      setMessage("Coupon revoked.")
-      await loadBatches(pagination.page)
-    } catch (error) {
-      setMessage(error.message)
-    }
+  // Runs a dialog's action, then closes it. Errors stay inside the dialog.
+  const thenClose = (action) => async () => {
+    await action()
+    closeDialog()
   }
 
   return (
     <AppLayout title="Admin Dashboard">
       <form
-        className="grid gap-4 rounded-lg border border-border p-5 md:grid-cols-4"
+        className="grid gap-4 rounded-xl border border-border p-5 md:grid-cols-[1fr_8rem_auto_auto]"
         onSubmit={handleGenerate}
       >
         <label className="text-sm font-medium">
           Batch name
           <input
             value={form.batchName}
+            maxLength={100}
             onChange={(event) =>
               setForm((current) => ({
                 ...current,
@@ -160,121 +111,175 @@ export function AdminDashboardPage() {
             className="mt-2 h-10 w-full rounded-md border border-input bg-background px-3"
           />
         </label>
-        <label className="text-sm font-medium">
-          Duration (seconds)
-          <input
-            type="number"
-            min="60"
-            max="2592000"
-            value={form.durationSeconds}
-            onChange={(event) =>
-              setForm((current) => ({
-                ...current,
-                durationSeconds: event.target.value,
-              }))
-            }
-            className="mt-2 h-10 w-full rounded-md border border-input bg-background px-3"
-          />
-        </label>
-        <Button className="self-end" type="submit" disabled={loading}>
-          Generate
+        <DurationInput
+          label="Duration"
+          value={form.durationSeconds}
+          onChange={(durationSeconds) =>
+            setForm((current) => ({ ...current, durationSeconds }))
+          }
+          error={formDurationError}
+        />
+        <Button
+          className="self-start md:mt-7"
+          size="lg"
+          type="submit"
+          disabled={generating}
+        >
+          {generating ? "Generating…" : "Generate"}
         </Button>
       </form>
 
-      {message ? (
-        <p className="mt-4 text-sm" role="status">
-          {message}
+      {admin.message ? (
+        <p
+          className={`mt-4 text-sm ${admin.message.type === "error" ? "text-destructive" : ""}`}
+          role={admin.message.type === "error" ? "alert" : "status"}
+        >
+          {admin.message.text}
         </p>
       ) : null}
 
-      {generatedCodes.length > 0 && (
-        <CouponCodeDisplay
-          codes={generatedCodes}
-          onClear={() => setGeneratedCodes([])}
-        />
-      )}
-
-      <section className="mt-6 overflow-x-auto rounded-lg border border-border">
-        <table className="w-full text-left">
-          <thead className="border-b border-border text-sm">
-            <tr>
-              <th className="p-3">Batch name</th>
-              <th className="p-3">Quantity</th>
-              <th className="p-3">Unused</th>
-              <th className="p-3">Redeemed</th>
-              <th className="p-3">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {batches.map((batch) => (
-              <tr key={batch.id} className="border-b border-border">
-                <td className="p-3">{batch.batchName}</td>
-                <td className="p-3">{batch.quantity}</td>
-                <td className="p-3">{batch.statusCounts.unused}</td>
-                <td className="p-3">{batch.statusCounts.redeemed}</td>
-                <td className="p-3">
-                  <div className="flex gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      type="button"
-                      onClick={() => exportBatch(batch.id)}
-                    >
-                      Export
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      type="button"
-                      onClick={() => loadCoupons(batch.id)}
-                    >
-                      Coupons
-                    </Button>
-                  </div>
-                </td>
-              </tr>
+      <section className="mt-8" aria-labelledby="batches-heading">
+        <h2 id="batches-heading" className="mb-3 text-lg font-semibold">
+          Batches
+        </h2>
+        {admin.batches.length === 0 && !admin.batchesLoading ? (
+          <EmptyState>
+            No batches yet. Generate your first one above.
+          </EmptyState>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {admin.batches.map((batch) => (
+              <BatchCard
+                key={batch.id}
+                batch={batch}
+                selected={batch.id === admin.selectedBatchId}
+                onView={(item) => admin.selectBatch(item.id)}
+                onEdit={(item) => setDialog({ type: "editBatch", item })}
+                onExport={(item) => admin.exportBatch(item.id)}
+                onDelete={(item) => setDialog({ type: "deleteBatch", item })}
+              />
             ))}
-          </tbody>
-        </table>
+          </div>
+        )}
+        <Pagination
+          pagination={admin.batchPagination}
+          onPage={admin.loadBatches}
+          label="Batch pages"
+          disabled={admin.batchesLoading}
+        />
       </section>
 
-      {selectedBatchId ? (
-        <section className="mt-6 overflow-x-auto rounded-lg border border-border">
-          <h2 className="border-b border-border p-3 font-semibold">
-            Batch {selectedBatchId} coupons
-          </h2>
-          <table className="w-full text-left">
-            <thead className="border-b border-border text-sm">
-              <tr>
-                <th className="p-3">Coupon ID</th>
-                <th className="p-3">Status</th>
-                <th className="p-3">Duration</th>
-                <th className="p-3">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {coupons.map((coupon) => (
-                <tr key={coupon.id} className="border-b border-border">
-                  <td className="p-3">{coupon.id}</td>
-                  <td className="p-3">{coupon.status}</td>
-                  <td className="p-3">{coupon.durationSeconds}s</td>
-                  <td className="p-3">
-                    {coupon.status === "unused" ? (
-                      <Button
-                        variant="destructive"
-                        size="sm"
-                        type="button"
-                        onClick={() => revokeCoupon(coupon.id)}
-                      >
-                        Revoke
-                      </Button>
-                    ) : null}
-                  </td>
-                </tr>
+      {selectedBatch ? (
+        <section className="mt-10" aria-labelledby="coupons-heading">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <h2 id="coupons-heading" className="text-lg font-semibold">
+              Coupons in “{selectedBatch.batchName}”
+            </h2>
+            <div
+              className="flex flex-wrap gap-1.5"
+              role="group"
+              aria-label="Filter by status"
+            >
+              {STATUS_FILTERS.map(([value, label]) => (
+                <Button
+                  key={value}
+                  type="button"
+                  size="sm"
+                  variant={admin.statusFilter === value ? "default" : "outline"}
+                  aria-pressed={admin.statusFilter === value}
+                  onClick={() => admin.changeStatusFilter(value)}
+                >
+                  {label}
+                </Button>
               ))}
-            </tbody>
-          </table>
+            </div>
+          </div>
+
+          {admin.coupons.length === 0 && !admin.couponsLoading ? (
+            <EmptyState>No coupons match this filter.</EmptyState>
+          ) : (
+            <div
+              className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3"
+              aria-busy={admin.couponsLoading}
+            >
+              {admin.coupons.map((coupon) => (
+                <CouponCard
+                  key={coupon.id}
+                  coupon={coupon}
+                  onPreview={(item) => setDialog({ type: "preview", item })}
+                  onEdit={(item) => setDialog({ type: "editCoupon", item })}
+                  onRevoke={(item) => setDialog({ type: "revoke", item })}
+                  onDelete={(item) => setDialog({ type: "deleteCoupon", item })}
+                />
+              ))}
+            </div>
+          )}
+          <Pagination
+            pagination={admin.couponPagination}
+            onPage={admin.goToCouponPage}
+            label="Coupon pages"
+            disabled={admin.couponsLoading}
+          />
         </section>
+      ) : null}
+
+      {dialog?.type === "preview" ? (
+        <QrPreviewDialog
+          code={dialog.item.code}
+          title={`Coupon #${dialog.item.id}`}
+          onClose={closeDialog}
+        />
+      ) : null}
+      {dialog?.type === "editCoupon" ? (
+        <CouponEditDialog
+          key={dialog.item.id}
+          item={dialog.item}
+          onClose={closeDialog}
+          onSave={(changes) =>
+            thenClose(() => admin.updateCoupon(dialog.item.id, changes))()
+          }
+        />
+      ) : null}
+      {dialog?.type === "editBatch" ? (
+        <CouponEditDialog
+          item={dialog.item}
+          isBatch
+          onClose={closeDialog}
+          onSave={(changes) =>
+            thenClose(() => admin.updateBatch(dialog.item.id, changes))()
+          }
+        />
+      ) : null}
+      {dialog?.type === "revoke" ? (
+        <ConfirmDialog
+          title="Revoke this coupon?"
+          description="A revoked coupon can no longer be redeemed. This cannot be undone."
+          confirmLabel="Revoke coupon"
+          onClose={closeDialog}
+          onConfirm={thenClose(() => admin.revokeCoupon(dialog.item.id))}
+        />
+      ) : null}
+      {dialog?.type === "deleteCoupon" ? (
+        <ConfirmDialog
+          title="Delete this coupon?"
+          description="The coupon is removed permanently and its QR code stops working."
+          confirmLabel="Delete coupon"
+          onClose={closeDialog}
+          onConfirm={thenClose(() => admin.deleteCoupon(dialog.item.id))}
+        />
+      ) : null}
+      {dialog?.type === "deleteBatch" ? (
+        <ConfirmDialog
+          title={`Delete “${dialog.item.batchName}”?`}
+          description={
+            dialog.item.statusCounts.redeemed > 0
+              ? "This batch has redeemed coupons, so it cannot be deleted. Revoke or delete its unused coupons instead."
+              : `All ${dialog.item.totalCoupons} coupons in this batch are removed permanently.`
+          }
+          confirmLabel="Delete batch"
+          onClose={closeDialog}
+          onConfirm={thenClose(() => admin.deleteBatch(dialog.item.id))}
+        />
       ) : null}
     </AppLayout>
   )
