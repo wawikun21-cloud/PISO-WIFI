@@ -1,4 +1,4 @@
-import { Download, Pencil, QrCode, Ticket, Trash2 } from "lucide-react"
+import { Download, EyeOff, Pencil, QrCode, Ticket, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { CouponQRCode } from "./CouponQRCode.jsx"
 import { formatDateTime, formatDuration } from "./couponFormat.js"
@@ -78,7 +78,8 @@ export function BatchCard({
           onClick={() => onView(batch)}
           aria-pressed={selected}
         >
-          <Ticket /> {selected ? "Viewing" : "View coupons"}
+          {selected ? <EyeOff /> : <Ticket />}
+          {selected ? "Hide coupons" : "View coupons"}
         </Button>
         <Button
           type="button"

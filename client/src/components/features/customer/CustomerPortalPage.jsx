@@ -129,7 +129,7 @@ export function CustomerPortalPage() {
               onClick={() => setMode("voucher")}
             >
               <Wifi className="mr-2 size-4" aria-hidden="true" />
-              Redeem Voucher
+              Coupon Code
             </Button>
             <Button
               type="button"
@@ -209,7 +209,7 @@ export function CustomerPortalPage() {
                     Redeeming...
                   </>
                 ) : (
-                  "Redeem Voucher"
+                  "Use Voucher"
                 )}
               </Button>
             </form>

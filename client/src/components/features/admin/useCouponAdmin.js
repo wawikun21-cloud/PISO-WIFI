@@ -104,6 +104,12 @@ export function useCouponAdmin() {
     [loadCoupons]
   )
 
+  const closeBatch = useCallback(() => {
+    setSelectedBatchId(null)
+    setCoupons([])
+    setStatusFilter("")
+  }, [])
+
   const changeStatusFilter = (status) => {
     setStatusFilter(status)
     return loadCoupons(selectedBatchId, 1, status)
@@ -215,6 +221,7 @@ export function useCouponAdmin() {
     fail,
     loadBatches,
     selectBatch,
+    closeBatch,
     changeStatusFilter,
     goToCouponPage,
     generateBatch,

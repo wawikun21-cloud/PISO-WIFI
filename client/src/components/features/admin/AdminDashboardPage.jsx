@@ -153,7 +153,11 @@ export function AdminDashboardPage() {
                 key={batch.id}
                 batch={batch}
                 selected={batch.id === admin.selectedBatchId}
-                onView={(item) => admin.selectBatch(item.id)}
+                onView={(item) =>
+                  item.id === admin.selectedBatchId
+                    ? admin.closeBatch()
+                    : admin.selectBatch(item.id)
+                }
                 onEdit={(item) => setDialog({ type: "editBatch", item })}
                 onExport={(item) => admin.exportBatch(item.id)}
                 onDelete={(item) => setDialog({ type: "deleteBatch", item })}
